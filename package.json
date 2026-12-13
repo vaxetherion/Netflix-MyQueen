@@ -7,15 +7,23 @@
     "build:css": "postcss src/css/tailwind.src.css -o src/css/tailwind.css --env production",
     "watch:css": "postcss src/css/tailwind.src.css -o src/css/tailwind.css --watch",
     "minify": "node scripts/minify.mjs",
-    "test": "playwright test"
+    "test": "playwright test",
+    "test:security": "playwright test tests/security.spec.js",
+    "security:clean": "bash scripts/security-clean.sh",
+    "security:audit": "bash scripts/security-audit.sh",
+    "git:sanitize": "bash scripts/git-sanitize.sh",
+    "optimize": "bash scripts/optimize-project.sh",
+    "remediate": "bash scripts/remediate.sh",
+    "compress-videos": "bash scripts/compress-videos.sh"
   },
   "devDependencies": {
-    "@playwright/test": "^1.49.1",
+    "@playwright/test": "1.62.1",
     "autoprefixer": "^10.4.19",
     "cssnano": "^6.1.2",
     "html-validate": "^10.6.0",
     "postcss": "^8.4.38",
     "postcss-cli": "^11.0.0",
+    "sharp": "0.35.3",
     "tailwindcss": "^3.4.4",
     "terser": "^5.50.0"
   },
