@@ -20,9 +20,11 @@ const { test, expect } = require('@playwright/test');
 // URL RAHASIA panel admin (file admin.html di root hanyalah decoy 404).
 const ADMIN_URL = '/404.html';
 
-// PIN bawaan sesuai permintaan pemilik. PIN asli TIDAK ada di kode
-// situs — yang diverifikasi adalah hash SHA-256-nya (crypto.subtle).
-const ADMIN_PIN = '11111333335555577777999990000088888666664444422222214365870910293847565647382910121314151617181910';
+// PIN admin TIDAK ditulis di repo. Isi lewat env saat menjalankan test:
+//   ADMIN_PIN=<pin> npx playwright test
+// Tanpa env, uji panel admin dilewati (skip).
+const ADMIN_PIN = String(process.env.ADMIN_PIN || '').trim();
+test.skip(!ADMIN_PIN, 'ADMIN_PIN belum diset di env — uji panel admin dilewati.');
 
 // Tutup pop-up izin perangkat bila muncul (agar klik PIN tidak terhalang).
 async function dismissConsent(page) {

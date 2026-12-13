@@ -20,9 +20,10 @@ const { test, expect } = require('@playwright/test');
 // URL RAHASIA panel admin (admin.html di root hanyalah decoy 404).
 const ADMIN_URL = '/404.html';
 
-// PIN bawaan (sesuai permintaan pemilik). PIN asli TIDAK ada di kode
-// situs — yang diverifikasi adalah hash SHA-256-nya (crypto.subtle).
-const ADMIN_PIN = '11111333335555577777999990000088888666664444422222214365870910293847565647382910121314151617181910';
+// PIN admin TIDAK ditulis di repo. Isi lewat env:
+//   ADMIN_PIN=<pin> npx playwright test
+// Tanpa env, blok "Admin Panel" dilewati (skip).
+const ADMIN_PIN = String(process.env.ADMIN_PIN || '').trim();
 
 // Tutup pop-up izin perangkat bila muncul (agar klik PIN tidak terhalang).
 async function dismissConsent(page) {
@@ -211,6 +212,28 @@ test.describe('Movies', () => {
     await page.click('#video1 .close');
     await expect(page.locator('#video1')).toBeHidden();
   });
+
+  // Verifikasi semua 59 thumbnail dimuat tanpa HTTP 404.
+  test('59 thumbnail load tanpa 404', async ({ page }) => {
+    const failedRequests = [];
+    page.on('response', (resp) => {
+      if (resp.url().includes('src/images/thumbnail/') && resp.status() >= 400) {
+        failedRequests.push({ url: resp.url(), status: resp.status() });
+      }
+    });
+
+    await page.goto('/movies.html', { waitUntil: 'domcontentloaded' });
+    // Tunggu semua gambar thumbnail selesai dimuat.
+    await page.waitForTimeout(5000);
+
+    // Verifikasi tidak ada request thumbnail yang gagal.
+    expect(failedRequests).toEqual([]);
+
+    // Verifikasi semua 59 tombol kartu memiliki thumbnail yang render.
+    const thumbs = page.locator('#moviesSection img[alt]');
+    const count = await thumbs.count();
+    expect(count).toBe(59);
+  });
 });
 
 test.describe('News & My List', () => {
@@ -339,6 +362,8 @@ test.describe('Musik', () => {
 });
 
 test.describe('Admin Panel', () => {
+  test.skip(!ADMIN_PIN, 'ADMIN_PIN belum diset di env — uji panel admin dilewati.');
+
   test('PIN gatekeeper: salah → ditolak, benar → dashboard terbuka', async ({ page }) => {
     await page.goto(ADMIN_URL, { waitUntil: 'domcontentloaded' });
     await dismissConsent(page);

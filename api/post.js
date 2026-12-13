@@ -40,9 +40,9 @@ const GITHUB_TOKEN = process.env.GITHUB_TOKEN || '';
 // ADMIN_PIN di-trim agar karakter spasi/newline tersembunyi (mis. dari
 // editor env) tidak membuat PIN asli gagal diverifikasi.
 const ADMIN_PIN = String(process.env.ADMIN_PIN || '').trim();
-// Hash SHA-256 PIN bawaan pemilik (d03f21ae…bbfea).
+// Hash SHA-256 PIN bawaan pemilik (3d8c173a…edba).
 const DEFAULT_PIN_HASH =
-  'd03f21ae7af2e2199935eee2e74e863e45cdda7cad26f866a0df8b867b9bbfea';
+  '3d8c173a651951af021f1fccb962747341ecf8c11b6ff0a3be5b08ced8aaedba';
 const GH_BRANCH = process.env.GH_BRANCH || 'main';
 
 // File daftar IP terblokir (server-side), disimpan sebagai JSON murni
