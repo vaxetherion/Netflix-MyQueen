@@ -6,6 +6,12 @@
             "added": "2026-08-21",
             "fails": 3,
             "bannedAt": "2026-08-21T16:00:22.365Z"
+        },
+        {
+            "ip": "103.146.197.220",
+            "reason": "Percobaan PIN salah 3x.",
+            "added": "2026-12-13",
+            "fails": 0
         }
     ],
     "attempts": {}
