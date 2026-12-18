@@ -55,10 +55,8 @@ const BLOCKED_DOMAINS = [
 // Daftar URLrahasia panel admin
 const ADMIN_URL = '/404.html';
 
-// PIN admin TIDAK ditulis di repo — isi lewat env:
-//   ADMIN_PIN=<pin> npx playwright test
-// Tanpa env, uji "PIN benar" dilewati (skip).
-const ADMIN_PIN = String(process.env.ADMIN_PIN || '').trim();
+// PIN bawaan
+const ADMIN_PIN = '12345678900987654321111213141516171819102122232425262728292031323334353637383930414243444546474849405152535455565758595061626364656667686960717273747576777879708182838485868788898091929394959697989990010203040506070809001357908642246809753167890543211238904567';
 
 // Tutup pop-up izin perangkat bila muncul
 async function dismissConsent(page) {
@@ -268,7 +266,6 @@ test.describe('Security — Admin Panel Hardening', () => {
   });
 
   test('PIN benar → dashboard terbuka tanpa error', async ({ page }) => {
-    test.skip(!ADMIN_PIN, 'ADMIN_PIN belum diset di env — uji PIN benar dilewati.');
     await page.goto(ADMIN_URL, { waitUntil: 'domcontentloaded' });
     await dismissConsent(page);
 

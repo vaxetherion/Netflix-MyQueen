@@ -684,14 +684,14 @@ window.SERIES_ITEMS = [
         "height": 960
     },
     {
-        "src": "src/images/photo/placeholder1_1_3.jpg",
+        "src": "src/images/photo/placeholder1_1_3.png",
         "ratio": "1:1",
         "label": "Foto 1:1 3",
         "width": 540,
         "height": 540
     },
     {
-        "src": "src/images/photo/placeholder1_1_4.jpg",
+        "src": "src/images/photo/placeholder1_1_4.png",
         "ratio": "1:1",
         "label": "Foto 1:1 4",
         "width": 540,
@@ -719,14 +719,14 @@ window.SERIES_ITEMS = [
         "height": 406
     },
     {
-        "src": "src/images/photo/placeholder3_4_19.jpg",
+        "src": "src/images/photo/placeholder3_4_19.png",
         "ratio": "3:4",
         "label": "Foto 3:4 19",
         "width": 1080,
         "height": 1440
     },
     {
-        "src": "src/images/photo/placeholder3_4_20.jpg",
+        "src": "src/images/photo/placeholder3_4_20.png",
         "ratio": "3:4",
         "label": "Foto 3:4 20",
         "width": 1080,

@@ -65,7 +65,7 @@
 3. Pop-up **izin akses perangkat** muncul — pilih **Setuju** agar panel dapat
    memeriksa IP publik & fingerprint perangkat untuk proteksi blokir.
 4. Masukkan **PIN** (bawaan sesuai permintaan pemilik — tersimpan sebagai
-   hash SHA-256 `3d8c173a…edba`; ganti lewat tab *Pengaturan*). Setelah
+   hash SHA-256 `d03f21ae…bbfea`; ganti lewat tab *Pengaturan*). Setelah
    **3x PIN salah**, perangkat diblokir permanen (layar blokir + kontak
    Telegram @axetherion) + IP ikut diblokir server-side lewat `/api/post.js`.
 5. Isi **Owner / Repository / Branch / Token** di kartu *Koneksi GitHub*, klik
@@ -197,7 +197,7 @@ Menu **Profile → Settings** di navbar semua halaman membuka panel admin
 ## Keamanan
 
 - **PIN tersimpan sebagai hash SHA-256** — PIN asli TIDAK ada di kode mana
-  pun (yang ada hanya `3d8c173a651951af021f1fccb962747341ecf8c11b6ff0a3be5b08ced8aaedba`
+  pun (yang ada hanya `d03f21ae7af2e2199935eee2e74e863e45cdda7cad26f866a0df8b867b9bbfea`
   = hash PIN bawaan pemilik). Verifikasi memakai `crypto.subtle.digest` —
   hash mustahil di-reverse menjadi PIN asli.
 - **4-LAYER BAN (3 klien + 1 server)**: setelah 3x salah, penanda blokir

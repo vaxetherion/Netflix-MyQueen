@@ -23,3 +23,6 @@ test-results/
 
 # Backup data saat pemeliharaan
 .backup-data/
+
+# WebP duplicates — project uses PNG only
+*.webp
