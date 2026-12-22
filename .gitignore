@@ -24,5 +24,16 @@ test-results/
 # Backup data saat pemeliharaan
 .backup-data/
 
+# Build output directories
+dist/
+.cache/
+logs/
+temp/
+
+# Backup data saat pemeliharaan
+.backup-data/
+*.bak
+*.tmp
+
 # WebP duplicates — project uses PNG only
 *.webp

@@ -156,8 +156,8 @@ test.describe('Index', () => {
     await page.goto('/index.html', { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(3000);
 
-    await expect(page.locator('#heroImg')).toBeVisible();
-    const heroLoaded = await page.locator('#heroImg').evaluate((i) => i.complete && i.naturalWidth > 0);
+    await expect(page.locator('#heroSliderImg')).toBeVisible();
+    const heroLoaded = await page.locator('#heroSliderImg').evaluate((i) => i.complete && i.naturalWidth > 0);
     expect(heroLoaded).toBe(true);
 
     const grid = page.locator('#imageGrid');
