@@ -20,10 +20,10 @@ module.exports = defineConfig({
     headless: true,
     // Download browser resmi Playwright gagal (network ke CDN).
     // Pakai Brave (Chromium) yang sudah terpasang di sistem.
-    launchOptions: {
-      executablePath: '/opt/brave.com/brave/brave',
-      args: ['--no-sandbox'],
-    },
+    // launchOptions: {
+    //   executablePath: '/opt/brave.com/brave/brave',
+    //   args: ['--no-sandbox'],
+    // },
   },
   webServer: {
     // Server statis custom dengan dukungan HTTP Range (python http.server
