@@ -16,13 +16,10 @@
 //   9. Pop-up izin perangkat (consent) muncul sebelum akses.
 // ==========================================================================
 const { test, expect } = require('@playwright/test');
+const { prepareAdminPin } = require('./helpers/admin-auth');
 
 // URL RAHASIA panel admin (file admin.html di root hanyalah decoy 404).
 const ADMIN_URL = '/404.html';
-
-// PIN bawaan sesuai permintaan pemilik. PIN asli TIDAK ada di kode
-// situs — yang diverifikasi adalah hash SHA-256-nya (crypto.subtle).
-const ADMIN_PIN = '12345678900987654321111213141516171819102122232425262728292031323334353637383930414243444546474849405152535455565758595061626364656667686960717273747576777879708182838485868788898091929394959697989990010203040506070809001357908642246809753167890543211238904567';
 
 // Tutup pop-up izin perangkat bila muncul (agar klik PIN tidak terhalang).
 async function dismissConsent(page) {
@@ -34,9 +31,10 @@ async function dismissConsent(page) {
 }
 
 async function unlockAdmin(page) {
+  const pin = await prepareAdminPin(page);
   await page.goto(ADMIN_URL, { waitUntil: 'domcontentloaded' });
   await dismissConsent(page);
-  await page.fill('#pinInput', ADMIN_PIN);
+  await page.fill('#pinInput', pin);
   await page.click('#pinForm button[type="submit"]');
   await expect(page.locator('#adminSection')).toBeVisible();
 }
@@ -203,6 +201,7 @@ test.describe('Admin Panel — edit & hapus Berita', () => {
 
 test.describe('Admin Panel — PIN brute-force protection', () => {
   test('3x PIN salah → perangkat DIBLOKIR PERMANEN (Triple-Lock + kontak Telegram)', async ({ page }) => {
+    await prepareAdminPin(page);
     await page.goto(ADMIN_URL, { waitUntil: 'domcontentloaded' });
     await dismissConsent(page);
     await expect(page.locator('#pinSection')).toBeVisible();
@@ -418,5 +417,57 @@ test.describe('Admin Panel — fitur baru', () => {
       { title: 'Judul Foto 2', desc: 'Deskripsi foto 2' },
     ]);
     expect(await page.evaluate(() => window.state.siteText.dirty)).toBe(true);
+  });
+});
+
+test.describe('Admin Panel — verifikasi PIN lewat API (ADMIN_PIN)', () => {
+  // Panel di produksi memutuskan login dari balasan API `action=verify`,
+  // bukan dari hash lokal. Tes ini mengunci perilaku tersebut.
+  async function mockApi(page, verifyBody, verifyStatus = 200) {
+    await page.route('**/api/post.js*', (route) => {
+      const action = new URL(route.request().url()).searchParams.get('action') || '';
+      if (action === 'verify') {
+        return route.fulfill({ status: verifyStatus, contentType: 'application/json', body: JSON.stringify(verifyBody) });
+      }
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, banned: false }) });
+    });
+  }
+
+  test('PIN diterima bila API menyatakan valid', async ({ page }) => {
+    await mockApi(page, { ok: true, verified: true });
+    await page.goto(ADMIN_URL, { waitUntil: 'domcontentloaded' });
+    await dismissConsent(page);
+
+    await page.fill('#pinInput', 'hanya-di-server-' + Date.now());
+    await page.click('#pinForm button[type="submit"]');
+    await expect(page.locator('#adminSection')).toBeVisible();
+    await expect(page.locator('#pinSection')).toBeHidden();
+    expect(await page.evaluate(() => sessionStorage.getItem('mqAdminUnlocked'))).toBe('1');
+  });
+
+  test('PIN ditolak bila API menyatakan salah', async ({ page }) => {
+    const pin = await prepareAdminPin(page);
+    await mockApi(page, { ok: false, banned: false, attemptsLeft: 2 });
+    await page.goto(ADMIN_URL, { waitUntil: 'domcontentloaded' });
+    await dismissConsent(page);
+
+    await page.fill('#pinInput', pin);
+    await page.click('#pinForm button[type="submit"]');
+    await expect(page.locator('#adminSection')).toBeHidden();
+    await expect(page.locator('#pinSection')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('mqPinFails'))).toBe('1');
+  });
+
+  test('API membalas banned → layar blokir tampil', async ({ page }) => {
+    await mockApi(page, { ok: false, banned: true, error: 'IP Anda diblokir di server.' }, 403);
+    await page.goto(ADMIN_URL, { waitUntil: 'domcontentloaded' });
+    await dismissConsent(page);
+
+    await page.fill('#pinInput', 'pin-salah-apa-saja');
+    await page.click('#pinForm button[type="submit"]');
+    await expect(page.locator('#blockedSection')).toBeVisible();
+    await expect(page.locator('#blockedSection')).toContainText('Akses Diblokir');
+    await expect(page.locator('#pinSection')).toBeHidden();
+    await expect(page.locator('#adminSection')).toBeHidden();
   });
 });

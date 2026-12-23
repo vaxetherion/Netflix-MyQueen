@@ -8,8 +8,8 @@
  *     GH_OWNER       : username pemilik repo (opsional, default env API).
  *     GH_REPO        : nama repo (opsional, default env API).
  *     GH_BRANCH      : branch target, default "main".
- *     ADMIN_PIN      : PIN admin (opsional — bila kosong, API memakai
- *                      PIN bawaan pemilik yang sudah di-hash SHA-256).
+ *     ADMIN_PIN      : PIN admin (WAJIB — tanpa ini semua PIN ditolak;
+ *                      tidak ada PIN default di kode).
  *
  * Cara pakai:
  *   # Interaktif (meminta input satu per satu)
@@ -53,7 +53,7 @@ const ENV_NAMES = {
   GH_OWNER: { label: 'GH_OWNER (username pemilik repo)', secret: false },
   GH_REPO: { label: 'GH_REPO (nama repository)', secret: false },
   GH_BRANCH: { label: 'GH_BRANCH (branch target)', secret: false },
-  ADMIN_PIN: { label: 'ADMIN_PIN (PIN admin — kosongkan untuk PIN bawaan)', secret: true },
+  ADMIN_PIN: { label: 'ADMIN_PIN (PIN admin — wajib diisi)', secret: true },
 };
 
 // Alias flag CLI → nama Environment Variable.
@@ -213,8 +213,8 @@ GH_OWNER=${owner || 'username-anda'}
 GH_REPO=${repo || 'netflix-myqueen'}
 GH_BRANCH=${branch || 'main'}
 
-# Opsional — PIN admin. Bila kosong, API memakai PIN bawaan pemilik
-# (dibandingkan sebagai hash SHA-256, PIN asli tidak pernah disimpan).
+# WAJIB — PIN admin (hanya PIN ini yang diterima panel & API).
+# Dibandingkan sebagai hash SHA-256; PIN asli tidak disimpan di kode.
 ADMIN_PIN=
 `;
   writeFileSync(file, content);
@@ -232,7 +232,7 @@ async function main() {
   --owner <val>   GH_OWNER (username pemilik repo)
   --repo <val>    GH_REPO (nama repository)
   --branch <val>  GH_BRANCH (default: main)
-  --pin <val>     ADMIN_PIN (opsional; kosong = PIN bawaan)
+  --pin <val>     ADMIN_PIN (wajib diisi)
   --env <list>    environment Vercel dipisah koma (default: production,preview,development)
   --apply         langsung menjalankan \`vercel env add\` (butuh CLI + project ter-link)
   --skip-validation  lewati validasi token/repo

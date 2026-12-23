@@ -12,6 +12,7 @@
 //   6. Pemeriksaan dependency — tidak ada postinstall hook berbahaya
 // ==========================================================================
 const { test, expect } = require('@playwright/test');
+const { prepareAdminPin } = require('./helpers/admin-auth');
 
 // Daftar domain YANG DIPERBOLEHKAN — hanya domain ini boleh menerima request.
 // Domain lain akan ditandai sebagai mencurigakan.
@@ -54,9 +55,6 @@ const BLOCKED_DOMAINS = [
 
 // Daftar URLrahasia panel admin
 const ADMIN_URL = '/404.html';
-
-// PIN bawaan
-const ADMIN_PIN = '12345678900987654321111213141516171819102122232425262728292031323334353637383930414243444546474849405152535455565758595061626364656667686960717273747576777879708182838485868788898091929394959697989990010203040506070809001357908642246809753167890543211238904567';
 
 // Tutup pop-up izin perangkat bila muncul
 async function dismissConsent(page) {
@@ -251,6 +249,7 @@ test.describe('Security — Admin Panel Hardening', () => {
   });
 
   test('brute-force: 3x PIN salah → blokir permanen', async ({ page }) => {
+    await prepareAdminPin(page);
     await page.goto(ADMIN_URL, { waitUntil: 'domcontentloaded' });
     await dismissConsent(page);
 
@@ -266,10 +265,11 @@ test.describe('Security — Admin Panel Hardening', () => {
   });
 
   test('PIN benar → dashboard terbuka tanpa error', async ({ page }) => {
+    const pin = await prepareAdminPin(page);
     await page.goto(ADMIN_URL, { waitUntil: 'domcontentloaded' });
     await dismissConsent(page);
 
-    await page.fill('#pinInput', ADMIN_PIN);
+    await page.fill('#pinInput', pin);
     await page.click('#pinForm button[type=\"submit\"]');
     await expect(page.locator('#adminSection')).toBeVisible();
     await expect(page.locator('#pinSection')).toBeHidden();
@@ -279,6 +279,21 @@ test.describe('Security — Admin Panel Hardening', () => {
     page.on('pageerror', (e) => errors.push(e.message));
     await page.waitForTimeout(1000);
     expect(errors).toEqual([]);
+  });
+
+  test('tidak ada hash PIN default yang di-hardcode di panel maupun API', async ({ request }) => {
+    for (const path of ['/404.html', '/api/post.js']) {
+      const res = await request.get(path);
+      expect(res.ok()).toBe(true);
+      const body = await res.text();
+      expect(body, `${path} masih memuat DEFAULT_PIN_HASH`).not.toContain('DEFAULT_PIN_HASH');
+      // Hash SHA-256 PIN (64 karakter hex) tidak boleh ada di kode.
+      expect(body, `${path} masih memuat hash 64-hex`).not.toMatch(/[a-f0-9]{64}/);
+      // Panel tidak boleh menyimpan/menghitung hash PIN di browser.
+      expect(body, `${path} masih memuat hash PIN lokal`).not.toContain('mqAdminPin');
+      expect(body, `${path} masih memuat sha256Hex`).not.toContain('sha256Hex');
+      expect(body, `${path} masih memuat hash bawaan lama`).not.toMatch(/bc3ebf64|d03f21ae/);
+    }
   });
 });
 

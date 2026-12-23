@@ -20,8 +20,9 @@
  *
  * KONFIGURASI (Environment Variables di Vercel — JANGAN hardcode):
  *   - GITHUB_TOKEN  : Personal Access Token dengan scope `repo` (WAJIB).
- *   - ADMIN_PIN     : PIN admin (hash SHA-256 dibandingkan — PIN asli
- *                     tidak pernah ditulis ke log/response).
+ *   - ADMIN_PIN     : PIN admin (WAJIB; hash SHA-256 dibandingkan — PIN asli
+ *                     tidak pernah ditulis ke log/response). Bila kosong,
+ *                     semua PIN ditolak.
  *   - GH_OWNER      : username pemilik repo (opsional — bisa dikirim body).
  *   - GH_REPO       : nama repo (opsional — bisa dikirim body).
  *   - GH_BRANCH     : branch, default "main".
@@ -33,21 +34,19 @@ const crypto = require('crypto');
 
 /* --------------------------------------------------------------------------
  * Konfigurasi — hanya dari Environment Variables (rule keamanan #1).
- * PIN default (hash SHA-256 dari PIN bawaan pemilik) dipakai bila
- * ADMIN_PIN belum diset di environment.
+ * PIN admin hanya dari ADMIN_PIN. Tidak ada PIN default di kode; bila
+ * ADMIN_PIN kosong, semua verifikasi PIN ditolak.
  * ------------------------------------------------------------------------ */
 const GITHUB_TOKEN = process.env.GITHUB_TOKEN || '';
 // ADMIN_PIN di-trim agar karakter spasi/newline tersembunyi (mis. dari
 // editor env) tidak membuat PIN asli gagal diverifikasi.
 const ADMIN_PIN = String(process.env.ADMIN_PIN || '').trim();
-// Hash SHA-256 PIN bawaan pemilik (d03f21ae…bbfea).
-const DEFAULT_PIN_HASH =
-  '32ba24eeb6ea75407bdcf4232a14c9a71f9544addc3c6b7f91d15a899be94920';
 const GH_BRANCH = process.env.GH_BRANCH || 'main';
 
 // File daftar IP terblokir (server-side), disimpan sebagai JSON murni
 // TANPA komentar (#) agar selalu valid saat di-parse.
 const BANNED_IPS_PATH = 'src/data/banned_ips.json';
+const GITHUB_ENV_HINT = 'Periksa GITHUB_TOKEN (pastikan punya akses ke repository), GH_OWNER, GH_REPO, dan GH_BRANCH di Environment Variables Vercel.';
 
 // Jumlah percobaan salah PIN sebelum auto-ban server-side.
 const MAX_PIN_FAILURES = 3;
@@ -81,10 +80,10 @@ function getClientIp(req) {
   return isPublicIp(candidate) ? candidate : '';
 }
 
-// Verifikasi PIN: bandingkan hash SHA-256 input dengan ADMIN_PIN (env)
-// atau hash bawaan. ADMIN_PIN boleh berisi PIN mentah ATAU hash SHA-256
-// (keduanya didukung agar tidak ada mismatch). Perbandingan konstan waktu
-// untuk mencegah timing attack.
+// Verifikasi PIN: bandingkan hash SHA-256 input dengan ADMIN_PIN (env).
+// ADMIN_PIN boleh berisi PIN mentah ATAU hash SHA-256 (keduanya didukung
+// agar tidak ada mismatch). Tanpa ADMIN_PIN semua PIN ditolak.
+// Perbandingan konstan waktu untuk mencegah timing attack.
 function constantEq(a, b) {
   if (a.length !== b.length) return false;
   let diff = 0;
@@ -93,14 +92,36 @@ function constantEq(a, b) {
 }
 
 function pinMatches(input) {
+  if (!ADMIN_PIN) return false;
   const hash = sha256(input);
-  if (ADMIN_PIN) {
-    // Case 1: ADMIN_PIN diisi HASH → cocokkan langsung.
-    if (constantEq(hash, ADMIN_PIN)) return true;
-    // Case 2: ADMIN_PIN diisi PIN mentah → bandingkan hash-nya.
-    return constantEq(hash, sha256(ADMIN_PIN));
-  }
-  return constantEq(hash, DEFAULT_PIN_HASH);
+  // Case 1: ADMIN_PIN diisi HASH → cocokkan langsung.
+  if (constantEq(hash, ADMIN_PIN)) return true;
+  // Case 2: ADMIN_PIN diisi PIN mentah → bandingkan hash-nya.
+  return constantEq(hash, sha256(ADMIN_PIN));
+}
+
+// Token sesi admin jangka pendek (2 jam) untuk aksi terproteksi.
+// Ditandatangani HMAC dari ADMIN_PIN + GITHUB_TOKEN; tidak ada token/hash
+// yang di-hardcode.
+const SESSION_TTL_MS = 2 * 60 * 60 * 1000;
+const ADMIN_ACTIONS = ['reset', 'ban', 'unban', 'list', 'read', 'write', 'delete'];
+
+function sessionKey() {
+  return sha256('mq-admin-session:' + ADMIN_PIN + ':' + GITHUB_TOKEN);
+}
+
+function issueToken() {
+  const exp = String(Date.now() + SESSION_TTL_MS);
+  const sig = crypto.createHmac('sha256', sessionKey()).update(exp).digest('hex');
+  return exp + '.' + sig;
+}
+
+function tokenValid(token) {
+  if (!ADMIN_PIN) return false;
+  const m = /^(\d{10,16})\.([a-f0-9]{64})$/.exec(String(token || ''));
+  if (!m || Number(m[1]) < Date.now()) return false;
+  const expected = crypto.createHmac('sha256', sessionKey()).update(m[1]).digest('hex');
+  return constantEq(m[2], expected);
 }
 
 // Hanya izinkan path di dalam direktori konten repo (cegah path traversal).
@@ -153,6 +174,54 @@ async function ghGetFile(owner, repo, branch, path) {
   return { sha: r.data.sha, content: buf.toString('utf8') };
 }
 
+function githubAccessError(detail) {
+  const err = new Error('Gagal mengakses GitHub saat membaca ' + BANNED_IPS_PATH + ': ' + detail + '. ' + GITHUB_ENV_HINT);
+  err.status = 502;
+  return err;
+}
+
+// GitHub Contents API membalas 404 juga saat repo/branch salah atau token
+// tidak punya akses. Saat file 404, cek dulu repo dan branch benar-benar
+// bisa diakses agar error konfigurasi tidak dianggap "file belum ada".
+async function ghCheckRepoBranch(owner, repo, branch) {
+  let r;
+  try {
+    r = await ghFetch(ghApiUrl(owner, repo, branch), { method: 'GET', headers: ghHeaders() });
+  } catch (e) {
+    throw githubAccessError('tidak dapat terhubung ke GitHub (' + (e.message || 'network error') + ')');
+  }
+  if (!r.ok) {
+    if (r.status === 401) throw githubAccessError('GITHUB_TOKEN tidak valid atau kedaluwarsa (HTTP 401)');
+    if (r.status === 403) throw githubAccessError('akses ke repository ditolak (HTTP 403)');
+    if (r.status === 404) throw githubAccessError('repository tidak ditemukan atau token tidak punya akses (HTTP 404)');
+    throw githubAccessError('repository tidak bisa diakses (HTTP ' + r.status + ')');
+  }
+  let b;
+  try {
+    b = await ghFetch(`${ghApiUrl(owner, repo, branch)}/branches/${encodeURIComponent(branch)}`, { method: 'GET', headers: ghHeaders() });
+  } catch (e) {
+    throw githubAccessError('tidak dapat terhubung ke GitHub (' + (e.message || 'network error') + ')');
+  }
+  if (!b.ok) {
+    throw githubAccessError('branch "' + branch + '" tidak ditemukan atau tidak bisa diakses (HTTP ' + b.status + ')');
+  }
+}
+
+// Return { sha, content }, atau null bila file benar-benar belum ada di repo
+// yang bisa diakses. Error konfigurasi GitHub dilempar dengan pesan jelas.
+async function ghGetFileOptional(owner, repo, branch, path) {
+  try {
+    return await ghGetFile(owner, repo, branch, path);
+  } catch (e) {
+    if (e.status !== 404) {
+      if (e.status) throw githubAccessError('HTTP ' + e.status + (e.message ? ' (' + e.message + ')' : ''));
+      throw githubAccessError('tidak dapat terhubung ke GitHub (' + (e.message || 'network error') + ')');
+    }
+  }
+  await ghCheckRepoBranch(owner, repo, branch);
+  return null;
+}
+
 // Tulis / perbarui file di repo. sha = null untuk create baru.
 async function ghPutFile(owner, repo, branch, path, content, message, sha) {
   const body = {
@@ -196,41 +265,39 @@ async function ghDeleteFile(owner, repo, branch, path, message) {
  *   - attempts: hitungan PIN salah per IP (di bawah ambang ban).
  * ------------------------------------------------------------------------ */
 async function loadBanData(owner, repo, branch) {
+  const file = await ghGetFileOptional(owner, repo, branch, BANNED_IPS_PATH);
+  if (!file) return { banned: [], attempts: {} };
+  let parsed;
   try {
-    const { content } = await ghGetFile(owner, repo, branch, BANNED_IPS_PATH);
-    const parsed = JSON.parse(content);
-    if (Array.isArray(parsed)) {
-      // Migrasi otomatis dari format lama (array entri) → struktur objek baru.
-      const banned = parsed.filter((x) => x && x.ip && Number(x.fails) >= MAX_PIN_FAILURES);
-      const attempts = {};
-      parsed.forEach((x) => {
-        if (x && x.ip && typeof x.fails === 'number' && x.fails > 0 && x.fails < MAX_PIN_FAILURES) {
-          attempts[x.ip] = x.fails;
-        }
-      });
-      return { banned, attempts };
-    }
-    return {
-      banned: Array.isArray(parsed.banned) ? parsed.banned : [],
-      attempts: parsed.attempts && typeof parsed.attempts === 'object' && !Array.isArray(parsed.attempts)
-        ? parsed.attempts
-        : {},
-    };
+    parsed = JSON.parse(file.content);
   } catch (e) {
-    // 404 = file belum ada → data kosong (bukan error).
-    if (e.status === 404) return { banned: [], attempts: {} };
-    throw e;
+    const err = new Error(BANNED_IPS_PATH + ' rusak: isi file bukan JSON yang valid.');
+    err.status = 500;
+    throw err;
   }
+  if (Array.isArray(parsed)) {
+    // Migrasi otomatis dari format lama (array entri) → struktur objek baru.
+    const banned = parsed.filter((x) => x && x.ip && Number(x.fails) >= MAX_PIN_FAILURES);
+    const attempts = {};
+    parsed.forEach((x) => {
+      if (x && x.ip && typeof x.fails === 'number' && x.fails > 0 && x.fails < MAX_PIN_FAILURES) {
+        attempts[x.ip] = x.fails;
+      }
+    });
+    return { banned, attempts };
+  }
+  return {
+    banned: Array.isArray(parsed.banned) ? parsed.banned : [],
+    attempts: parsed.attempts && typeof parsed.attempts === 'object' && !Array.isArray(parsed.attempts)
+      ? parsed.attempts
+      : {},
+  };
 }
 
 async function saveBanData(owner, repo, branch, data) {
   const pretty = JSON.stringify({ banned: data.banned, attempts: data.attempts }, null, 4) + '\n';
-  let sha = null;
-  try {
-    const existing = await ghGetFile(owner, repo, branch, BANNED_IPS_PATH);
-    sha = existing.sha;
-  } catch (e) { /* file belum ada → create baru */ }
-  return ghPutFile(owner, repo, branch, BANNED_IPS_PATH, pretty, 'update ' + BANNED_IPS_PATH + ' via api/post.js', sha);
+  const existing = await ghGetFileOptional(owner, repo, branch, BANNED_IPS_PATH);
+  return ghPutFile(owner, repo, branch, BANNED_IPS_PATH, pretty, 'update ' + BANNED_IPS_PATH + ' via api/post.js', existing ? existing.sha : null);
 }
 
 function findBan(list, ip) {
@@ -284,6 +351,11 @@ module.exports = async function handler(req, res) {
     }
   }
 
+  // status & verify publik (sebelum login); aksi admin lain wajib token sesi.
+  if (ADMIN_ACTIONS.includes(action) && !tokenValid(body.token)) {
+    return json(res, 401, { ok: false, error: 'Sesi admin tidak valid atau kedaluwarsa. Buka kunci ulang panel admin.' });
+  }
+
   try {
     switch (action) {
       /* ======================= KEAMANAN ======================= */
@@ -316,20 +388,27 @@ module.exports = async function handler(req, res) {
           return json(res, 400, { ok: false, error: 'IP wajib dikirim untuk verifikasi.' });
         }
 
-        const data = await loadBanData(owner, repo, branch);
         const key = ip || fingerprint;
         // PIN di-trim — spasi/newline tersembunyi di input tidak boleh
         // membuat PIN benar dianggap salah.
         const pin = String(body.pin || '').trim();
 
         if (pinMatches(pin)) {
-          // PIN BENAR → unban IP ini + reset hitungan, lalu sukses.
-          const idx = findBan(data.banned, key);
-          if (idx >= 0) data.banned.splice(idx, 1);
-          if (ip && data.attempts[ip]) delete data.attempts[ip];
-          await saveBanData(owner, repo, branch, data);
-          return json(res, 200, { ok: true, verified: true });
+          // PIN BENAR → selalu terima & beri token sesi. Unban IP + reset
+          // hitungan hanya bila datanya berubah; kegagalan GitHub di sini
+          // tidak boleh menghalangi pemilik masuk.
+          try {
+            const data = await loadBanData(owner, repo, branch);
+            const idx = findBan(data.banned, key);
+            let changed = false;
+            if (idx >= 0) { data.banned.splice(idx, 1); changed = true; }
+            if (ip && data.attempts[ip]) { delete data.attempts[ip]; changed = true; }
+            if (changed) await saveBanData(owner, repo, branch, data);
+          } catch (e) { /* tetap izinkan login dengan PIN benar */ }
+          return json(res, 200, { ok: true, verified: true, token: issueToken() });
         }
+
+        const data = await loadBanData(owner, repo, branch);
 
         // PIN SALAH → IP yang sudah diblokir tetap 403.
         if (findBan(data.banned, key) >= 0) {

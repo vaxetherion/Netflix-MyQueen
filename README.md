@@ -171,7 +171,7 @@ Backend `api/post.js` memakai variabel lingkungan Vercel berikut — **tanpa
 | `GH_OWNER` | ⬜ Opsional | Username pemilik repo (default target API; bisa juga diisi dari panel admin) |
 | `GH_REPO` | ⬜ Opsional | Nama repository (default target API) |
 | `GH_BRANCH` | ⬜ Opsional | Branch target, default `main` |
-| `ADMIN_PIN` | ⬜ Opsional | PIN admin — bila kosong, API memakai **PIN bawaan** pemilik (diverifikasi sebagai hash SHA-256) |
+| `ADMIN_PIN` | ✅ Wajib | PIN admin — hanya PIN ini yang diterima panel & API (dicocokkan di server; tanpa ini semua PIN ditolak) |
 
 **Cara membuat `GITHUB_TOKEN`:** GitHub → *Settings → Developer settings →
 Personal access tokens → Tokens (classic)* → pilih scope **`repo`** → *Generate

@@ -16,13 +16,10 @@
 //   9. Navigasi navbar antar halaman.
 // ==========================================================================
 const { test, expect } = require('@playwright/test');
+const { prepareAdminPin } = require('./helpers/admin-auth');
 
 // URL RAHASIA panel admin (admin.html di root hanyalah decoy 404).
 const ADMIN_URL = '/404.html';
-
-// PIN bawaan (sesuai permintaan pemilik). PIN asli TIDAK ada di kode
-// situs — yang diverifikasi adalah hash SHA-256-nya (crypto.subtle).
-const ADMIN_PIN = '12345678900987654321111213141516171819102122232425262728292031323334353637383930414243444546474849405152535455565758595061626364656667686960717273747576777879708182838485868788898091929394959697989990010203040506070809001357908642246809753167890543211238904567';
 
 // Tutup pop-up izin perangkat bila muncul (agar klik PIN tidak terhalang).
 async function dismissConsent(page) {
@@ -362,6 +359,7 @@ test.describe('Musik', () => {
 
 test.describe('Admin Panel', () => {
   test('PIN gatekeeper: salah → ditolak, benar → dashboard terbuka', async ({ page }) => {
+    const pin = await prepareAdminPin(page);
     await page.goto(ADMIN_URL, { waitUntil: 'domcontentloaded' });
     await dismissConsent(page);
     await expect(page.locator('#pinSection')).toBeVisible();
@@ -375,8 +373,8 @@ test.describe('Admin Panel', () => {
 
     // Jeda antar percobaan (anti brute-force 700ms) sebelum PIN benar.
     await page.waitForTimeout(800);
-    // PIN benar (bawaan baru) → dashboard terbuka + editor tersedia.
-    await page.fill('#pinInput', ADMIN_PIN);
+    // PIN benar (dari env ADMIN_PIN atau PIN tes dari helper) → dashboard terbuka.
+    await page.fill('#pinInput', pin);
     await page.click('#pinForm button[type="submit"]');
     await expect(page.locator('#adminSection')).toBeVisible();
     await expect(page.locator('#pinSection')).toBeHidden();
@@ -389,9 +387,10 @@ test.describe('Admin Panel', () => {
   });
 
   test('Tombol kunci mengembalikan ke layar PIN', async ({ page }) => {
+    const pin = await prepareAdminPin(page);
     await page.goto(ADMIN_URL, { waitUntil: 'domcontentloaded' });
     await dismissConsent(page);
-    await page.fill('#pinInput', ADMIN_PIN);
+    await page.fill('#pinInput', pin);
     await page.click('#pinForm button[type="submit"]');
     await expect(page.locator('#adminSection')).toBeVisible();
     await page.click('button:has-text("Kunci")');

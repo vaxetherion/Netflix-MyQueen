@@ -162,7 +162,7 @@ Backend `api/post.js` (Vercel Serverless) membaca variabel lingkungan berikut:
 | `GITHUB_TOKEN` | ✅ | PAT GitHub scope `repo` — untuk baca/tulis `src/data/banned_ips.json` & CRUD konten via GitHub REST API. Tanpa ini semua aksi API ditolak (HTTP 503). |
 | `GH_OWNER` / `GH_REPO` | ⬜ | Target repo default API (bisa juga dikirim dari panel admin). |
 | `GH_BRANCH` | ⬜ | Branch target, default `main`. |
-| `ADMIN_PIN` | ⬜ | PIN admin — kosong = PIN bawaan pemilik (hash SHA-256). |
+| `ADMIN_PIN` | ✅ | PIN admin — hanya nilai ini yang diterima panel & API (tanpa ini semua PIN ditolak). |
 
 **Setup otomatis (disarankan):**
 

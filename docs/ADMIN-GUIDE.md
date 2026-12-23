@@ -29,7 +29,7 @@
 | Komponen | Peran & Fungsi | Media Penyimpanan |
 |---|---|---|
 | Halaman Admin | Form input data konten (`404.html`) | Browser lokal |
-| Keamanan Klien | PIN (hash SHA-256) + honeypot + blokir 3 lapis | localStorage, sessionStorage, cookie |
+| Keamanan Klien | PIN diverifikasi server (`/api/post.js` + `ADMIN_PIN`) + honeypot + blokir 3 lapis | localStorage, sessionStorage, cookie |
 | Autentikasi | GitHub Personal Access Token (PAT) | localStorage browser |
 | Database | File di `src/data/*.js` | Repository GitHub |
 | Hosting & Deploy | Auto re-deploy setelah update | Vercel (Auto Trigger) |
@@ -38,9 +38,9 @@
 
 1. **LAPIS 1 — URL rahasia + masking**: file admin tidak bisa ditebak;
    address bar dikaburkan dengan rantai acak.
-2. **LAPIS 2 — PIN Gatekeeper (klien)**: PIN asli **tidak pernah ada di
-   kode** — hanya hash SHA-256 yang tersimpan (diverifikasi via
-   `crypto.subtle`).
+2. **LAPIS 2 — PIN Gatekeeper (server)**: PIN diverifikasi server lewat
+   `/api/post.js` (`action=verify`) dan dicocokkan dengan env `ADMIN_PIN`.
+   Tidak ada PIN atau hash PIN yang disimpan di kode maupun browser.
 3. **LAPIS 3 — Honeypot trap**: input tersembunyi `#hp_field` — bot/script
    yang mengisinya langsung kena blokir permanen.
 4. **LAPIS 4 — Brute-force lock (klien)**: setelah **3x PIN salah**, perangkat
@@ -64,10 +64,10 @@
    (bukan `admin.html` — itu decoy 404).
 3. Pop-up **izin akses perangkat** muncul — pilih **Setuju** agar panel dapat
    memeriksa IP publik & fingerprint perangkat untuk proteksi blokir.
-4. Masukkan **PIN** (bawaan sesuai permintaan pemilik — tersimpan sebagai
-   hash SHA-256 `d03f21ae…bbfea`; ganti lewat tab *Pengaturan*). Setelah
-   **3x PIN salah**, perangkat diblokir permanen (layar blokir + kontak
-   Telegram @axetherion) + IP ikut diblokir server-side lewat `/api/post.js`.
+4. Masukkan **PIN** (sesuai env `ADMIN_PIN` di Vercel — tidak ada PIN default
+   di kode). Setelah **3x PIN salah**, perangkat diblokir permanen (layar
+   blokir + kontak Telegram @axetherion) + IP ikut diblokir server-side lewat
+   `/api/post.js`.
 5. Isi **Owner / Repository / Branch / Token** di kartu *Koneksi GitHub*, klik
    **Tes Koneksi**.
 6. Klik **Muat Data dari GitHub** → semua konten situs terambil dari repo.
@@ -163,7 +163,7 @@ File `api/post.js` menangani lapisan keamanan & CRUD sisi server via
 GitHub REST API. Environment Variables yang dipakai:
 
 - `GITHUB_TOKEN` — Personal Access Token (scope `repo`) — **wajib**.
-- `ADMIN_PIN` — PIN admin (opsional; bila kosong memakai PIN bawaan pemilik).
+- `ADMIN_PIN` — PIN admin (**wajib**; tanpa ini semua PIN ditolak — tidak ada PIN default di kode).
 - `GH_OWNER` / `GH_REPO` / `GH_BRANCH` — target repo (opsional; admin juga
   bisa mengirim owner/repo dari panel).
 
@@ -196,10 +196,10 @@ Menu **Profile → Settings** di navbar semua halaman membuka panel admin
 
 ## Keamanan
 
-- **PIN tersimpan sebagai hash SHA-256** — PIN asli TIDAK ada di kode mana
-  pun (yang ada hanya `d03f21ae7af2e2199935eee2e74e863e45cdda7cad26f866a0df8b867b9bbfea`
-  = hash PIN bawaan pemilik). Verifikasi memakai `crypto.subtle.digest` —
-  hash mustahil di-reverse menjadi PIN asli.
+- **PIN diverifikasi server** — panel admin memanggil API (`action=verify`)
+  yang mencocokkan PIN dengan environment variable `ADMIN_PIN`. Tidak ada PIN
+  atau hash PIN yang disimpan di kode maupun browser. Setelah login berhasil,
+  server memberi token sesi 2 jam untuk aksi admin (daftar/unban IP, CRUD).
 - **4-LAYER BAN (3 klien + 1 server)**: setelah 3x salah, penanda blokir
   disimpan serentak di **localStorage**, **sessionStorage**, dan
   **cookie `queen_admin_banned`** (kadaluarsa ±999.999.999 tahun) —
