@@ -110,7 +110,9 @@ test.describe('Series', () => {
     const st = await page.evaluate(() => {
       const section = document.getElementById('seriesSection');
       const container = document.getElementById('seriesRatioContainer');
-      const visibleImgs = [...section.querySelectorAll('.series-item img')].filter(
+      // Setiap kartu punya 2 lapis crossfade; yang dihitung adalah lapis depan
+      // (img.active) — 105 kartu unik, tanpa duplikat foto di lapis aktif.
+      const visibleImgs = [...section.querySelectorAll('.series-item img.active')].filter(
         (i) => i.offsetParent !== null,
       );
       const seen = {};
@@ -225,8 +227,9 @@ test.describe('Movies', () => {
     // Verifikasi tidak ada request thumbnail yang gagal.
     expect(failedRequests).toEqual([]);
 
-    // Verifikasi semua 59 tombol kartu memiliki thumbnail yang render.
-    const thumbs = page.locator('#moviesSection img[alt]');
+    // Verifikasi semua 59 tombol kartu memiliki thumbnail yang render
+    // (lapis depan crossfade = img.active).
+    const thumbs = page.locator('#moviesSection .movie-card img.active');
     const count = await thumbs.count();
     expect(count).toBe(59);
   });
