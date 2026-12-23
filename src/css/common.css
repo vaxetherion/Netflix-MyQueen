@@ -14,6 +14,7 @@ body.page-leaving{pointer-events:none;opacity:0}
 .xfade-img.active{opacity:1}
 .xfade-img.inactive{opacity:0}
 .nav-toggle{align-items:center;border-radius:999px;display:inline-flex;justify-content:center;transition:transform .18s cubic-bezier(.34,1.56,.64,1),background-color .18s ease}
+@media (min-width:768px){.nav-toggle[aria-label="Menu"]{display:none}}
 .nav-toggle:hover{background-color:rgba(255,255,255,.08)}
 .nav-toggle:active{transform:scale(.86)}
 @keyframes menuItemIn{from{opacity:0;transform:translateX(-6px)}to{opacity:1;transform:none}}
