@@ -192,6 +192,66 @@ test.describe('Index', () => {
     expect(st.t1).toBe('Foto Dua');
     expect(st.d1).toBe('Deskripsi Dua');
   });
+
+  test('hero: foto gagal dimuat → foto dan judul lama tetap, slide berikutnya muncul', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+
+    // Judul khusus untuk 3 slide; foto tetap memakai HERO_SLIDES dari index.html.
+    await page.route('**/src/data/site-text-data.js*', (route) =>
+      route.fulfill({
+        contentType: 'text/javascript',
+        body: 'window.SITE_TEXT={index:{slides:[{title:"Foto Satu",desc:"Deskripsi Satu"},{title:"Foto Dua",desc:"Deskripsi Dua"},{title:"Foto Tiga",desc:"Deskripsi Tiga"}]}};',
+      }),
+    );
+
+    // Gagalkan foto slide kedua (placeholder16_9_1.png).
+    let failedRequested = 0;
+    await page.route('**/src/images/photo/placeholder16_9_1.png*', (route) => {
+      failedRequested++;
+      return route.abort('failed');
+    });
+
+    await page.goto('/index.html', { waitUntil: 'domcontentloaded' });
+
+    // Slide pertama tampil dengan foto dan judulnya.
+    await expect(page.locator('#heroTitle')).toHaveText('Foto Satu');
+    await expect(page.locator('#heroSliderImg')).toHaveClass(/\bactive\b/);
+    await expect
+      .poll(() => page.locator('#heroSliderImg').evaluate((img) => img.complete && img.naturalWidth > 0))
+      .toBe(true);
+
+    // Slide kedua gagal dimuat → lapisan kedua dibuang, foto & judul lama tetap.
+    await expect.poll(() => failedRequested, { timeout: 8000 }).toBeGreaterThan(0);
+    await expect.poll(() => page.locator('#heroSliderImg2').getAttribute('src')).toBeNull();
+    const afterFail = await page.evaluate(() => {
+      const active = document.querySelector('#heroSlides img.active');
+      const first = document.getElementById('heroSliderImg');
+      const second = document.getElementById('heroSliderImg2');
+      return {
+        title: document.getElementById('heroTitle').textContent,
+        activeId: active ? active.id : null,
+        activeSrc: first.classList.contains('active') ? first.getAttribute('src') : null,
+        activeLoaded: first.classList.contains('active') && first.complete && first.naturalWidth > 0,
+        secondHasSrc: second.hasAttribute('src'),
+        secondInactive: second.classList.contains('inactive'),
+      };
+    });
+    expect(afterFail.title).toBe('Foto Satu');
+    expect(afterFail.activeId).toBe('heroSliderImg');
+    expect(afterFail.activeSrc).toContain('placeholder16_9_15.png');
+    expect(afterFail.activeLoaded).toBe(true);
+    expect(afterFail.secondHasSrc).toBe(false);
+    expect(afterFail.secondInactive).toBe(true);
+
+    // Slide ketiga tetap muncul setelah slide kedua gagal.
+    await expect(page.locator('#heroTitle')).toHaveText('Foto Tiga', { timeout: 8000 });
+    await expect(page.locator('#heroSliderImg2')).toHaveClass(/\bactive\b/);
+    await expect(page.locator('#heroSliderImg')).toHaveClass(/\binactive\b/);
+    await expect
+      .poll(() => page.locator('#heroSliderImg2').evaluate((img) => img.complete && img.naturalWidth > 0))
+      .toBe(true);
+    expect(await page.locator('#heroSliderImg2').getAttribute('src')).toContain('placeholder16_9_7.png');
+  });
 });
 
 test.describe('Movies', () => {
