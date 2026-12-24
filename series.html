@@ -16,25 +16,30 @@ Fitur:
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Netflix - Series</title>
+<meta name="description" content="Situs khusus ungkapan kekaguman untuk My Queen. Dibuat dengan cinta oleh Rouf.">
+<meta property="og:title" content="Netflix - Series">
+<meta property="og:description" content="Situs khusus ungkapan kekaguman untuk My Queen. Dibuat dengan cinta oleh Rouf.">
+<meta property="og:image" content="src/images/photo/placeholder16_9_15.png">
+<meta property="og:url" content="https://netflix-myqueen.vercel.app/series.html">
+<meta property="og:type" content="website">
 <link rel="icon" href="src/images/icon/netflix.ico" type="image/x-icon"/>
 <link rel="stylesheet" href="src/css/tailwind.css?v=9">
 <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.3/css/all.min.css" rel="stylesheet"/>
-<link rel="stylesheet" href="src/css/common.css?v=26">
+<link rel="stylesheet" href="src/css/common.css?v=21">
 <!--! Animasi hover foto Series (desktop): saat cursor berada di atas foto,
 kartu terangkat + bayangan merah + foto membesar dengan halus. Hover
 tidak aktif di layar sentuh (mobile) sehingga tampilan HP tidak berubah. -->
-<style>#seriesRatioContainer .series-item{background:transparent;border:0;border-radius:6px;cursor:default;display:block;overflow:hidden;padding:0;position:relative;transition:transform .35s cubic-bezier(.2,.7,.3,1),box-shadow .35s ease;width:100%}#seriesRatioContainer .series-item img{border-radius:6px;height:100%;width:100%;object-fit:cover;transition:opacity .6s ease,transform .5s cubic-bezier(.2,.7,.3,1),filter .35s ease,box-shadow .35s ease}#seriesRatioContainer .series-item img.active{opacity:1}#seriesRatioContainer .series-item img.inactive{opacity:0}#seriesRatioContainer .series-item:hover{box-shadow:0 14px 32px rgba(229,9,20,.28);transform:translateY(-6px);z-index:2}#seriesRatioContainer .series-item:hover img{filter:brightness(1.12) saturate(1.06);transform:scale(1.05)}#seriesRatioContainer [data-ratio="16:9"]{aspect-ratio:16/9}#seriesRatioContainer [data-ratio="4:3"]{aspect-ratio:4/3}#seriesRatioContainer [data-ratio="1:1"]{aspect-ratio:1/1}#seriesRatioContainer [data-ratio="3:4"]{aspect-ratio:3/4}#seriesRatioContainer [data-ratio="9:16"]{aspect-ratio:9/16}#seriesRatioContainer [data-ratio=lainnya]{aspect-ratio:3/4}</style>
+<style>#seriesRatioContainer .series-item{background:transparent;border:0;border-radius:6px;cursor:default;display:block;overflow:hidden;padding:0;position:relative;transition:transform .35s cubic-bezier(.2,.7,.3,1),box-shadow .35s ease;width:100%}#seriesRatioContainer .series-item img{border-radius:6px;height:100%;object-fit:cover;transition:transform .5s cubic-bezier(.2,.7,.3,1),filter .35s ease,box-shadow .35s ease;width:100%}#seriesRatioContainer .series-item:hover{box-shadow:0 14px 32px rgba(229,9,20,.28);transform:translateY(-6px);z-index:2}#seriesRatioContainer .series-item:hover img{filter:brightness(1.12) saturate(1.06);transform:scale(1.05)}#seriesRatioContainer [data-ratio="16:9"]{aspect-ratio:16/9}#seriesRatioContainer [data-ratio="4:3"]{aspect-ratio:4/3}#seriesRatioContainer [data-ratio="1:1"]{aspect-ratio:1/1}#seriesRatioContainer [data-ratio="3:4"]{aspect-ratio:3/4}#seriesRatioContainer [data-ratio="9:16"]{aspect-ratio:9/16}#seriesRatioContainer [data-ratio=lainnya]{aspect-ratio:3/4}</style>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
 <script src="src/js/debug-hud.js?v=6"></script>
 <script src="src/js/navbar.js?v=11"></script>
-<script src="src/js/ui-enhance.js?v=3"></script>
 <script src="src/js/scroll-reveal.js?v=10"></script>
 <script src="src/data/site-text-data.js?v=6"></script>
 <script src="src/data/series-data.js?v=6"></script>
 <script src="src/data/music-data.js?v=10"></script>
-<script src="src/js/music-player.js?v=20"></script>
+<script src="src/js/music-player.js?v=19"></script>
 
 <script type="module" src="src/js/vercel-init.mjs"></script>
 
@@ -92,13 +97,13 @@ tidak aktif di layar sentuh (mobile) sehingga tampilan HP tidak berubah. -->
 <main id="main-content" tabindex="-1" class="pt-20 md:pt-24 pb-12">
 <section id="seriesSection" class="bg-black py-6 scroll-animate">
 <div class="container mx-auto px-4 md:px-12">
-<h2 class="text-lg md:text-xl font-bold mb-3 md:mb-4 fade-in-up">Divine Beauty</h2>
+<h2 class="text-lg md:text-xl font-bold mb-3 md:mb-4">Divine Beauty</h2>
 
 <div id="seriesRatioContainer"></div>
 </div>
 </section>
 </main>
 
-<script>function bucketLabel(e){return{"16:9":"Lanskap 16:9","4:3":"Lanskap 4:3","1:1":"Persegi 1:1","3:4":"Potret 3:4","9:16":"Potret 9:16"}[e]||"Lainnya"}function escAttr(e){return String(e==null?"":e).replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;").replace(/>/g,"&gt;")}function renderSeries(){var items=window.SERIES_ITEMS||[],container=document.getElementById("seriesRatioContainer");if(!container)return;var order=["16:9","4:3","1:1","3:4","9:16","lainnya"],buckets={};items.forEach(function(it){var r=order.indexOf(it.ratio)>=0?it.ratio:"lainnya";(buckets[r]=buckets[r]||[]).push(it)});var html="";order.forEach(function(r){var list=buckets[r];if(!list||!list.length)return;html+='<div class="mb-8">';html+='<h3 class="text-sm md:text-base font-semibold text-gray-300 mb-3 fade-in-up">'+bucketLabel(r)+"</h3>";html+='<div class="grid grid-cols-2 md:grid-cols-6 gap-2 md:gap-3">';list.forEach(function(it,i){html+='<div class="text-center fade-in-up" style="animation-delay:'+Math.min(i,11)*40+'ms"><div data-ratio="'+r+'" class="series-item xfade-box block w-full p-0 border-0 bg-transparent">';html+='<img alt="Image '+escAttr(it.label||"")+'" class="xfade-img active rounded" loading="lazy" decoding="async" width="'+(it.width||540)+'" height="'+(it.height||960)+'" src="'+escAttr(it.src||"")+'"/>';html+='<img alt="" aria-hidden="true" class="xfade-img inactive rounded" loading="lazy" decoding="async"/>';html+="</div></div>"});html+="</div></div>"});container.innerHTML=html;if(window.PhotoXfade){var cards=container.querySelectorAll(".series-item"),ci=0;order.forEach(function(r){var list=buckets[r];if(!list||!list.length)return;var seen={},pool=[];list.forEach(function(it){if(it.src&&!seen[it.src]){seen[it.src]=1;pool.push(it.src)}});list.forEach(function(it){var card=cards[ci++];if(!card)return;if(pool.length>1){var st=pool.indexOf(it.src);if(st<0)st=0;window.PhotoXfade.add(card,pool,st,"series:"+r)}})});window.PhotoXfade.start()}}document.addEventListener("DOMContentLoaded",function(){renderSeries()});</script>
+<script>function bucketLabel(e){return{"16:9":"Lanskap 16:9","4:3":"Lanskap 4:3","1:1":"Persegi 1:1","3:4":"Potret 3:4","9:16":"Potret 9:16"}[e]||"Lainnya"}function renderSeries(){var e=window.SERIES_ITEMS||[],a=document.getElementById("seriesRatioContainer");if(a){var t=["16:9","4:3","1:1","3:4","9:16","lainnya"],n={};e.forEach(function(e){var a=t.indexOf(e.ratio)>=0?e.ratio:"lainnya";(n[a]=n[a]||[]).push(e)});var i="";t.forEach(function(e){n[e]&&n[e].length&&(i+='<div class="mb-8">',i+='<h3 class="text-sm md:text-base font-semibold text-gray-300 mb-3">'+bucketLabel(e)+"</h3>",i+='<div class="grid grid-cols-2 md:grid-cols-6 gap-2 md:gap-3">',n[e].forEach(function(a,t){i+='<div class="text-center"><div data-ratio="'+e+'" class="series-item block w-full p-0 border-0 bg-transparent"><img alt="Image '+a.label+'" class="w-full h-auto rounded" loading="lazy" decoding="async" width="'+(a.width||540)+'" height="'+(a.height||960)+'" src="'+a.src+'"/></div></div>'}),i+="</div></div>")}),a.innerHTML=i}}document.addEventListener("DOMContentLoaded",function(){renderSeries()});</script>
 </body>
 </html>

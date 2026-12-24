@@ -1,465 +1,432 @@
 /*! music-player.js — Dynamic Island music player: playlist (MUSIC_PLAYLIST),
-    autoplay, continue across pages, and suppression while a video plays.
-    Audio output comes straight from one HTMLAudioElement. An AudioContext
-    with a silent buffer unlocks autoplay once, then closes. */
-!function () {
-  var playlist = window.MUSIC_PLAYLIST || [];
-  if (!playlist.length) return;
-
-  var STATE_KEY = "musicPlayerState";
-  var RETRY_DELAYS = [0, 150, 350, 600, 1000];
-
-  var audio = null;
-  var index = 0;
-  var playing = false;
-  var started = false;
-  var off = false;
-  var suppressCount = 0;
-  var wasPlayingBeforeVideo = false;
-  var autoStart = true;
-  var savedTime = 0;
-  var debugTimer = null;
-  var acUnlocked = false;
-  var forcePlayMode = false;
-  var fadeTimer = null;
-
-  /* ---------------- audio helpers ---------------- */
-
-  function unlockAudio() {
-    if (acUnlocked) return;
-    try {
-      var ctx = new (window.AudioContext || window.webkitAudioContext)();
-      if (ctx.state === "suspended") ctx.resume();
-      var src = ctx.createBufferSource();
-      src.buffer = ctx.createBuffer(1, 1, 22050);
-      src.connect(ctx.destination);
-      src.start(0);
-      acUnlocked = true;
-      setTimeout(function () { try { ctx.close(); } catch (e) {} }, 400);
-    } catch (e) {}
-  }
-
-  /* Fade the volume in so the start of a song does not pop. */
-  function fadeIn(audioEl) {
-    if (!audioEl) return;
-    clearInterval(fadeTimer);
-    if (forcePlayMode) { audioEl.volume = 1; return; }
-    var v = 0;
-    audioEl.volume = 0;
-    fadeTimer = setInterval(function () {
-      if (audioEl.paused) { clearInterval(fadeTimer); fadeTimer = null; return; }
-      v = Math.min(1, v + 0.1);
-      audioEl.volume = v;
-      if (v >= 1) { clearInterval(fadeTimer); fadeTimer = null; }
-    }, 25);
-  }
-
-  /* Retry play() with backoff when the browser blocks autoplay. */
-  function retryPlay(onSuccess, onFinalFail, attempt) {
-    attempt = attempt || 0;
-    if (attempt >= RETRY_DELAYS.length) { onFinalFail(); return; }
-    setTimeout(function () {
-      unlockAudio();
-      var p = audio.play();
-      if (p && p.then) {
-        p.then(onSuccess).catch(function (err) {
-          if (err && err.name === "NotAllowedError") retryPlay(onSuccess, onFinalFail, attempt + 1);
-          else onFinalFail();
-        });
-      } else {
-        onSuccess();
-      }
-    }, RETRY_DELAYS[attempt]);
-  }
-
-  /* Play the current track, then report success or failure. */
-  function startPlayback(onFail) {
-    if (forcePlayMode) {
-      playing = true; started = true;
-      setToggleIcon(true);
-      syncFloatButton();
-      return;
+    autoplay, lanjut lintas halaman, dan suppression saat video diputar. */
+/* --------------------------------------------------------------------------
+   Audio unlock strategy (layered fallback):
+   1. Create AudioContext + play silent buffer (standard unlock)
+   2. Create a muted HTMLAudioElement and play it (warms up HTMLMedia pipeline)
+   3. On play() failure (NotAllowedError), retry with exponential backoff
+   4. Expose _forcePlayForTest() for headless E2E environments
+   -------------------------------------------------------------------------- */
+/* Global AudioContext state (shared between unlock functions and IIFE) */
+var _ac = null, _acUnlocked = false, _acMutedWarmup = false, _forcePlayMode = false;
+function _unlockAudio() {
+  if (_acUnlocked) return;
+  try {
+    _ac = _ac || new (window.AudioContext || window.webkitAudioContext)();
+    if (_ac.state === "suspended") _ac.resume();
+    /* Layer 1: silent buffer through Web Audio API */
+    var _buf = _ac.createBuffer(1, 1, 22050);
+    var _src = _ac.createBufferSource();
+    _src.buffer = _buf;
+    _src.connect(_ac.destination);
+    _src.start(0);
+    _acUnlocked = true;
+  } catch (e) {}
+  /* Layer 2: muted HTMLAudioElement warm-up (bypasses some autoplay policies) */
+  try {
+    if (!_acMutedWarmup) {
+      _acMutedWarmup = true;
+      var _tmp = new Audio();
+      _tmp.muted = true;
+      _tmp.src = "data:audio/wav;base64,UklGRjIAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=";
+      var _p = _tmp.play();
+      if (_p && _p.catch) _p.catch(function () {});
+      setTimeout(function () { try { _tmp.pause(); _tmp.src = ""; } catch (e) {} }, 200);
     }
-    unlockAudio();
+  } catch (e) {}
+}
+function _ensureAudioContext() {
+  if (!_ac) try { _ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
+  if (_ac && _ac.state === "suspended") _ac.resume().catch(function () {});
+  /* Also warm up HTMLMedia pipeline */
+  _unlockAudio();
+}
+/* Retry play with exponential backoff (for NotAllowedError in strict browsers) */
+function _retryPlayWithBackoff(audio, onSuccess, onFinalFail, attempt) {
+  attempt = attempt || 0;
+  var delays = [0, 150, 350, 600, 1000];
+  if (attempt >= delays.length) { onFinalFail(); return; }
+  setTimeout(function () {
+    _ensureAudioContext();
     var p = audio.play();
-    if (!p || !p.then) { markPlaying(); return; }
-    p.then(markPlaying).catch(function (err) {
-      if (err && err.name === "NotAllowedError") retryPlay(markPlaying, onFail || pauseAfterFail);
-      else if (onFail) onFail();
-      else pauseAfterFail();
-    });
-  }
-
-  function markPlaying() {
-    playing = true; started = true;
-    fadeIn(audio);
-    setToggleIcon(true);
-    syncFloatButton();
-  }
-
-  function pauseAfterFail() {
-    playing = false;
-    setToggleIcon(false);
-    syncFloatButton();
-  }
-
-  function setToggleIcon(isPlaying) {
-    var btn = document.getElementById("musicToggle");
-    if (btn) btn.innerHTML = '<i class="fas fa-' + (isPlaying ? "pause" : "play") + '" aria-hidden="true"></i>';
-  }
-
-  function syncFloatButton() {
-    var btn = document.getElementById("musicFloatingBtn");
-    if (!btn) return;
-    var icon = btn.querySelector(".music-float-icon");
-    if (playing) {
-      btn.classList.add("is-playing"); btn.classList.remove("is-paused", "is-off");
-      icon.className = "fas fa-music music-float-icon";
-      btn.setAttribute("aria-label", "Jeda musik"); btn.title = "Jeda musik";
-      btn.setAttribute("aria-pressed", "true");
-    } else if (off) {
-      btn.classList.remove("is-playing", "is-paused"); btn.classList.add("is-off");
-      icon.className = "fas fa-volume-xmark music-float-icon";
-      btn.setAttribute("aria-label", "Musik mati — hidupkan musik"); btn.title = "Hidupkan musik";
-      btn.setAttribute("aria-pressed", "false");
+    if (p && p.then) {
+      p.then(function () { onSuccess(); })
+        .catch(function (err) {
+          if (err && err.name === "NotAllowedError") {
+            _retryPlayWithBackoff(audio, onSuccess, onFinalFail, attempt + 1);
+          } else {
+            onFinalFail();
+          }
+        });
     } else {
-      btn.classList.remove("is-playing", "is-off"); btn.classList.add("is-paused");
-      icon.className = "fas fa-music music-float-icon";
-      btn.setAttribute("aria-label", "Putar musik"); btn.title = "Putar musik";
-      btn.setAttribute("aria-pressed", "false");
+      onSuccess();
     }
-  }
-
-  function ensureAudio() {
-    if (audio) return;
-    audio = new Audio();
-    audio.preload = "auto";
-    audio.playsInline = true;
-    audio.volume = 1;
-    audio.src = playlist[index].src;
-    audio.addEventListener("ended", nextTrack);
-    audio.addEventListener("timeupdate", updateTime);
-    audio.addEventListener("loadedmetadata", updateTime);
-    audio.addEventListener("error", function () {
-      var el = document.getElementById("musicIslandTrack");
-      if (el) el.textContent = "Musik tidak dapat dimuat";
+  }, delays[attempt]);
+}
+!function () {
+  var e = window.MUSIC_PLAYLIST || [];
+  if (e.length) {
+    var t = null, n = 0, i = false, a = false, s = 0, d = false, u = false;
+    var c = "musicPlayerState", l = 0, r = null, o = true;
+    window.MusicPlayer = {
+      pauseForVideo: function () {
+        if (1 === ++s) {
+          d = i; t && t.pause(); i = false;
+          var e = document.getElementById("musicIsland");
+          e && e.classList.add("music-island-suppressed");
+          var n = document.getElementById("musicFloatingBtn");
+          n && n.classList.add("music-float-suppressed");
+          var a = document.getElementById("musicExpanded");
+          a && (a.hidden = true);
+          var u = document.getElementById("musicIslandBtn");
+          u && u.setAttribute("aria-expanded", "false");
+          var c = document.getElementById("musicToggle");
+          c && (c.innerHTML = '<i class="fas fa-play" aria-hidden="true"></i>');
+        }
+      },
+      resumeFromVideo: function () {
+        if (0 !== s && 0 === --s) {
+          var e = document.getElementById("musicIsland");
+          e && e.classList.remove("music-island-suppressed");
+          var t = document.getElementById("musicFloatingBtn");
+          t && t.classList.remove("music-float-suppressed");
+          h();
+          if (d) { a = true; _togglePlay(true); }
+        }
+      },
+      isSuppressed: function () { return s > 0; },
+      getState: function () {
+        return {
+          suppressCount: s, playing: i, started: a, isOff: u,
+          hasAudio: !!t, audioPaused: t ? t.paused : null,
+          audioTime: t ? t.currentTime : null,
+          audioDuration: t ? t.duration : null,
+          trackTitle: e[n] ? e[n].title : null
+        };
+      },
+      /* Test helper: force music into playing state for headless E2E environments
+         where AudioContext autoplay is blocked by browser policy. */
+      _forcePlayForTest: function () {
+        if (s > 0 || u) return false;
+        E();
+        if (t) {
+          t.muted = false;
+          t.play().catch(function () {});
+        }
+        _forcePlayMode = true;
+        i = true; a = true;
+        var btn = document.getElementById("musicToggle");
+        if (btn) btn.innerHTML = '<i class="fas fa-pause" aria-hidden="true"></i>';
+        h();
+        return true;
+      }
+    };
+    document.addEventListener("click", T);
+    document.addEventListener("keydown", T);
+    document.addEventListener("touchstart", T);
+    window.addEventListener("pagehide", m);
+    document.addEventListener("visibilitychange", function () {
+      "hidden" === document.visibilityState && m();
     });
+    "loading" === document.readyState
+      ? document.addEventListener("DOMContentLoaded", w)
+      : w();
   }
-
-  function updateTime() {
-    if (!audio || isNaN(audio.duration)) return;
-    var m = Math.floor(audio.currentTime / 60), s = Math.floor(audio.currentTime % 60);
-    document.getElementById("musicIslandTime").textContent = m + ":" + (s < 10 ? "0" : "") + s;
-  }
-
-  function saveState() {
+  function m() {
     try {
-      sessionStorage.setItem(STATE_KEY, JSON.stringify({
-        trackIndex: index,
-        currentTime: audio ? audio.currentTime : 0,
-        playing: playing,
-        started: started,
-        isOff: off
+      sessionStorage.setItem(c, JSON.stringify({
+        trackIndex: n, currentTime: t ? t.currentTime : 0,
+        playing: i, started: a, isOff: u
       }));
     } catch (e) {}
   }
-
-  function applyTrack() {
-    ensureAudio();
-    var track = playlist[index];
-    document.getElementById("musicIslandTrack").textContent = track.title || "Musik";
-    document.getElementById("musicExpandedTitle").textContent = track.title || "";
-    if (!savedTime) return;
-    if (audio.readyState >= 1) {
-      audio.currentTime = savedTime;
-      updateTime();
-    } else {
-      audio.addEventListener("loadedmetadata", function onMeta() {
-        audio.removeEventListener("loadedmetadata", onMeta);
-        try { audio.currentTime = savedTime; updateTime(); } catch (e) {}
+  function f() {
+    E();
+    if (t) {
+      var i = e[n];
+      document.getElementById("musicIslandTrack").textContent = i.title || "Musik";
+      document.getElementById("musicExpandedTitle").textContent = i.title || "";
+      var a = l;
+      if (a) {
+        if (t.readyState >= 1) { t.currentTime = a; B(); }
+        else t.addEventListener("loadedmetadata", function e() {
+          t.removeEventListener("loadedmetadata", e);
+          try { t.currentTime = a; B(); } catch (e) {}
+        });
+      }
+    }
+  }
+    function g() {
+    var t = document.createElement("div");
+    t.id = "musicIsland";
+    t.setAttribute("role", "region");
+    t.setAttribute("aria-label", "Pemutar musik");
+    var track0 = String(e[0].title || "Musik").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+    t.innerHTML = '<button type="button" id="musicIslandBtn" class="music-island-btn" aria-expanded="false"><i class="fas fa-music music-island-icon" aria-hidden="true"></i><span id="musicIslandTrack" class="music-island-track">' + track0 + '</span><span id="musicIslandTime" class="music-island-time">0:00</span></button><div id="musicExpanded" class="music-expanded" hidden><span class="music-expanded-label">Now Playing</span><span class="music-expanded-title" id="musicExpandedTitle">' + track0 + '</span><div class="music-expanded-controls"><button type="button" id="musicPrev" class="music-ctrl" aria-label="Lagu sebelumnya"><i class="fas fa-step-backward" aria-hidden="true"></i></button><button type="button" id="musicToggle" class="music-ctrl music-toggle" aria-label="Putar / Jeda"><i class="fas fa-play" aria-hidden="true"></i></button><button type="button" id="musicNext" class="music-ctrl" aria-label="Lagu berikutnya"><i class="fas fa-step-forward" aria-hidden="true"></i></button><button type="button" id="musicOff" class="music-ctrl" aria-label="Matikan musik"><i class="fas fa-power-off" aria-hidden="true"></i></button></div></div>';
+    document.body.appendChild(t);
+    var i = document.createElement("button");
+    i.type = "button"; i.id = "musicFloatingBtn"; i.className = "music-float-btn";
+    i.setAttribute("aria-label", "Putar musik");
+    i.setAttribute("aria-pressed", "false");
+    i.title = "Putar musik";
+    i.innerHTML = '<i class="fas fa-music music-float-icon" aria-hidden="true"></i>';
+    document.body.appendChild(i);
+    var a = 0, d = null;
+    i.addEventListener("click", function () {
+      if (1 === ++a && (d = setTimeout(function () { a = 0; }, 600)), a >= 3)
+        return a = 0, d && clearTimeout(d), void (window.DebugHud && (window.DebugHud.setEnabled(!window.DebugHud.isEnabled()), p()));
+      s > 0 || (u ? _wakeUp(false) : _togglePlay(true));
+    });
+    var c = document.getElementById("musicIslandBtn");
+    var l = document.getElementById("musicExpanded");
+    c.toggleHandler = function () {
+      var e = l.hidden;
+      l.hidden = !e;
+      c.setAttribute("aria-expanded", e ? "true" : "false");
+      e && E();
+    };
+    c.addEventListener("click", c.toggleHandler);
+    document.getElementById("musicToggle").addEventListener("click", function () { _togglePlay(true); });
+    document.getElementById("musicNext").addEventListener("click", function () { _nextTrack(); });
+    document.getElementById("musicPrev").addEventListener("click", function () { _gotoTrack(n - 1); });
+    document.getElementById("musicOff").addEventListener("click", function () { _musicOff(); });
+  }
+  function p() {
+    window.DebugHud && window.DebugHud.isEnabled()
+      ? (r || (r = setInterval(v, 300), v()))
+      : (r && (clearInterval(r), r = null));
+  }
+  function v() {
+    if (window.DebugHud) {
+      var d = document.getElementById("musicIsland"), c = document.getElementById("musicFloatingBtn");
+      var l = "";
+      l += "suppressCount : " + s + "\n";
+      l += "playing       : " + i + "\n";
+      l += "started       : " + a + "\n";
+      l += "off           : " + u + "\n";
+      l += "audio         : " + (t ? (t.paused ? "paused" : "PLAYING") : "null") + "\n";
+      l += "  time        : " + (t ? Math.floor(t.currentTime) + "s" : "-") + (t && !isNaN(t.duration) ? "/" + Math.floor(t.duration) + "s" : "") + "\n";
+      l += "track         : " + (e[n] ? e[n].title : "-") + "\n";
+      l += "island        : " + (d && d.classList.contains("music-island-suppressed") ? "HIDDEN" : "visible") + "\n";
+      l += "float         : " + (c && c.classList.contains("music-float-suppressed") ? "HIDDEN" : "visible");
+      window.DebugHud.update("musicDebugHud", l);
+    }
+  }
+  function E() {
+    if (!t) {
+      t = new Audio(e[n].src);
+      t.loop = false;
+      t.addEventListener("ended", _nextTrack);
+      t.addEventListener("timeupdate", B);
+      t.addEventListener("loadedmetadata", B);
+      t.addEventListener("error", function () {
+        document.getElementById("musicIslandTrack").textContent = "Musik tidak dapat dimuat";
       });
     }
   }
-
-  /* ---------------- playback controls ---------------- */
-
-  function togglePlay(requestStart) {
-    ensureAudio();
-    if (!audio || suppressCount > 0) return;
-    if (requestStart) started = true;
-    if (audio.paused) {
-      startPlayback(function () { playing = false; started = false; pauseAfterFail(); });
-    } else {
-      audio.pause();
-      pauseAfterFail();
+  function _gotoTrack(a) {
+    n = (a % e.length + e.length) % e.length;
+    var s = e[n];
+    if (t && (t.src = s.src, t.load()),
+      document.getElementById("musicIslandTrack").textContent = s.title || "Musik",
+      document.getElementById("musicExpandedTitle").textContent = s.title || "",
+      i) {
+      var d = t ? t.play() : null;
+      d && d.catch && d.catch(function () {});
     }
   }
-
-  function gotoIndex(next) {
-    index = (next % playlist.length + playlist.length) % playlist.length;
-    var track = playlist[index];
-    if (audio) {
-      audio.pause();
-      audio.src = track.src;
-      audio.load();
-    }
-    document.getElementById("musicIslandTrack").textContent = track.title || "Musik";
-    document.getElementById("musicExpandedTitle").textContent = track.title || "";
-    if (playing && audio) {
-      var p = audio.play();
-      if (p && p.then) p.then(function () { fadeIn(audio); }).catch(function () {});
-      else fadeIn(audio);
+  /* Core play/pause toggle with multi-retry AudioContext unlock */
+  function _togglePlay(e) {
+    E();
+    if (t && !(s > 0)) {
+      if (e && (a = true), t.paused) {
+        /* If in force-play mode (headless E2E), skip play attempts — just set state */
+        if (_forcePlayMode) {
+          i = true; a = true;
+          document.getElementById("musicToggle").innerHTML = '<i class="fas fa-pause" aria-hidden="true"></i>';
+          h(); return;
+        }
+        _ensureAudioContext();
+        /* Try play directly first (works when user gesture is recognized) */
+        var playPromise = t.play();
+        if (playPromise && playPromise.then) {
+          playPromise.then(function () {
+            /* Play succeeded — update state */
+            i = true; a = true;
+            document.getElementById("musicToggle").innerHTML = '<i class="fas fa-pause" aria-hidden="true"></i>';
+            h();
+          }).catch(function (err) {
+            if (err && err.name === "NotAllowedError") {
+              /* Play blocked — use retry-with-backoff fallback */
+              _retryPlayWithBackoff(t,
+                function () {
+                  /* Success after retry */
+                  i = true; a = true;
+                  document.getElementById("musicToggle").innerHTML = '<i class="fas fa-pause" aria-hidden="true"></i>';
+                  h();
+                },
+                function () {
+                  /* All retries exhausted — stay paused */
+                  i = false; a = false;
+                  document.getElementById("musicToggle").innerHTML = '<i class="fas fa-play" aria-hidden="true"></i>';
+                  h();
+                }
+              );
+            } else {
+              i = false;
+              document.getElementById("musicToggle").innerHTML = '<i class="fas fa-play" aria-hidden="true"></i>';
+              h();
+            }
+          });
+        } else {
+          /* Fallback for browsers that don't return a promise */
+          i = true;
+          document.getElementById("musicToggle").innerHTML = '<i class="fas fa-pause" aria-hidden="true"></i>';
+        }
+      } else {
+        t.pause(); i = false;
+        document.getElementById("musicToggle").innerHTML = '<i class="fas fa-play" aria-hidden="true"></i>';
+      }
+      h();
     }
   }
-
-  function nextTrack() { gotoIndex(index + 1); }
-
-  function musicOff() {
-    if (audio) { audio.pause(); audio.currentTime = 0; }
-    playing = false; started = false; off = true;
+  function _nextTrack() { _gotoTrack(n + 1); }
+  function _musicOff() {
+    t && (t.pause(), t.currentTime = 0);
+    i = false; a = false; u = true;
     document.getElementById("musicExpanded").hidden = true;
-    var btn = document.getElementById("musicIslandBtn");
-    btn.setAttribute("aria-expanded", "false");
-    btn.classList.add("music-island-off");
+    var e = document.getElementById("musicIslandBtn");
+    e.setAttribute("aria-expanded", "false");
+    e.classList.add("music-island-off");
     document.getElementById("musicIslandTrack").textContent = "Musik Mati";
     document.getElementById("musicIslandTime").textContent = "";
-    setToggleIcon(false);
-    btn.removeEventListener("click", toggleExpanded);
-    btn.addEventListener("click", wakeFromOff);
-    syncFloatButton();
+    document.getElementById("musicToggle").innerHTML = '<i class="fas fa-play" aria-hidden="true"></i>';
+    e.removeEventListener("click", e.toggleHandler);
+    e.wakeHandler = function () {
+      e.removeEventListener("click", e.wakeHandler);
+      _wakeUp(true);
+    };
+    e.addEventListener("click", e.wakeHandler);
+    h();
   }
-
-  function wakeFromOff() {
-    var btn = document.getElementById("musicIslandBtn");
-    btn.removeEventListener("click", wakeFromOff);
-    wakeUp(true);
+  function _wakeUp(t) {
+    var i = document.getElementById("musicIslandBtn");
+    i.classList.remove("music-island-off");
+    document.getElementById("musicIslandTrack").textContent = e[n].title || "Musik";
+    i.wakeHandler && i.removeEventListener("click", i.wakeHandler);
+    i.removeEventListener("click", i.toggleHandler);
+    i.addEventListener("click", i.toggleHandler);
+    u = false;
+    var a = document.getElementById("musicExpanded");
+    if (t) {
+      var s = a.hidden; a.hidden = !s;
+      i.setAttribute("aria-expanded", s ? "true" : "false");
+    } else { a.hidden = true; i.setAttribute("aria-expanded", "false"); }
+    h(); _togglePlay(true);
   }
-
-  function wakeUp(toggle) {
-    var btn = document.getElementById("musicIslandBtn");
-    btn.classList.remove("music-island-off");
-    document.getElementById("musicIslandTrack").textContent = playlist[index].title || "Musik";
-    btn.removeEventListener("click", toggleExpanded);
-    btn.addEventListener("click", toggleExpanded);
-    off = false;
-    var expanded = document.getElementById("musicExpanded");
-    if (toggle) {
-      expanded.hidden = !expanded.hidden;
-      btn.setAttribute("aria-expanded", expanded.hidden ? "false" : "true");
+  function h() {
+    var e = document.getElementById("musicFloatingBtn");
+    if (e) {
+      var t = e.querySelector(".music-float-icon");
+      if (i) {
+        e.classList.add("is-playing"); e.classList.remove("is-paused", "is-off");
+        t.className = "fas fa-music music-float-icon";
+        e.setAttribute("aria-label", "Jeda musik"); e.title = "Jeda musik";
+        e.setAttribute("aria-pressed", "true");
+      } else if (u) {
+        e.classList.remove("is-playing", "is-paused"); e.classList.add("is-off");
+        t.className = "fas fa-volume-xmark music-float-icon";
+        e.setAttribute("aria-label", "Musik mati — hidupkan musik"); e.title = "Hidupkan musik";
+        e.setAttribute("aria-pressed", "false");
+      } else {
+        e.classList.remove("is-playing", "is-off"); e.classList.add("is-paused");
+        t.className = "fas fa-music music-float-icon";
+        e.setAttribute("aria-label", "Putar musik"); e.title = "Putar musik";
+        e.setAttribute("aria-pressed", "false");
+      }
+    }
+  }
+  function B() {
+    if (t && !isNaN(t.duration)) {
+      var e = Math.floor(t.currentTime / 60), n = Math.floor(t.currentTime % 60);
+      document.getElementById("musicIslandTime").textContent = e + ":" + (n < 10 ? "0" : "") + n;
+    }
+  }
+  /* First user interaction handler — unlock audio and start playing */
+  function T(e) {
+    if (o && !(s > 0)) {
+      var t = e.target;
+      if (t && t.closest && t.closest("#musicFloatingBtn, #musicExpanded")) return;
+      o = false;
+      _unlockAudio();
+      document.removeEventListener("click", T);
+      document.removeEventListener("keydown", T);
+      document.removeEventListener("touchstart", T);
+      a = true;
+      if (!i && !u) _togglePlay(true);
+    }
+  }
+  function w() {
+    g();
+    /* Restore session state */
+    (function () {
+      try {
+        var t = sessionStorage.getItem(c);
+        if (!t) return;
+        var s = JSON.parse(t);
+        if ("number" == typeof s.trackIndex && e.length)
+          n = Math.min(Math.max(0, s.trackIndex), e.length - 1);
+        a = !!s.started; u = !!s.isOff;
+        l = "number" == typeof s.currentTime && s.currentTime > 0 ? s.currentTime : 0;
+        if (s.playing && !u) i = true;
+      } catch (e) {}
+    })();
+    if (u) _musicOff();
+    else if (i) {
+      f();
+      document.getElementById("musicToggle").innerHTML = '<i class="fas fa-pause" aria-hidden="true"></i>';
+      /* Try to restore playback with retry fallback */
+      _ensureAudioContext();
+      var playPromise = t.play();
+      if (playPromise && playPromise.then) {
+        playPromise.then(function () {
+          i = true; a = true;
+          document.getElementById("musicToggle").innerHTML = '<i class="fas fa-pause" aria-hidden="true"></i>';
+          h();
+        }).catch(function () {
+          /* Retry with backoff on restore */
+          _retryPlayWithBackoff(t,
+            function () {
+              i = true; a = true;
+              document.getElementById("musicToggle").innerHTML = '<i class="fas fa-pause" aria-hidden="true"></i>';
+              h();
+            },
+            function () {
+              i = false;
+              document.getElementById("musicToggle").innerHTML = '<i class="fas fa-play" aria-hidden="true"></i>';
+              h();
+            }
+          );
+        });
+      }
+      h();
     } else {
-      expanded.hidden = true;
-      btn.setAttribute("aria-expanded", "false");
-    }
-    syncFloatButton();
-    togglePlay(true);
-  }
-
-  function toggleExpanded() {
-    var expanded = document.getElementById("musicExpanded");
-    var open = expanded.hidden;
-    expanded.hidden = !open;
-    this.setAttribute("aria-expanded", open ? "true" : "false");
-    if (open) ensureAudio();
-  }
-
-  /* ---------------- DOM ---------------- */
-
-  function buildDom() {
-    var island = document.createElement("div");
-    island.id = "musicIsland";
-    island.setAttribute("role", "region");
-    island.setAttribute("aria-label", "Pemutar musik");
-    island.innerHTML = '<button type="button" id="musicIslandBtn" class="music-island-btn" aria-expanded="false"><i class="fas fa-music music-island-icon" aria-hidden="true"></i><span id="musicIslandTrack" class="music-island-track">' + (playlist[0].title || "Musik") + '</span><span id="musicIslandTime" class="music-island-time">0:00</span></button><div id="musicExpanded" class="music-expanded" hidden><span class="music-expanded-label">Now Playing</span><span class="music-expanded-title" id="musicExpandedTitle">' + (playlist[0].title || "") + '</span><div class="music-expanded-controls"><button type="button" id="musicPrev" class="music-ctrl" aria-label="Lagu sebelumnya"><i class="fas fa-step-backward" aria-hidden="true"></i></button><button type="button" id="musicToggle" class="music-ctrl music-toggle" aria-label="Putar / Jeda"><i class="fas fa-play" aria-hidden="true"></i></button><button type="button" id="musicNext" class="music-ctrl" aria-label="Lagu berikutnya"><i class="fas fa-step-forward" aria-hidden="true"></i></button><button type="button" id="musicOff" class="music-ctrl" aria-label="Matikan musik"><i class="fas fa-power-off" aria-hidden="true"></i></button></div></div>';
-    document.body.appendChild(island);
-
-    var float = document.createElement("button");
-    float.type = "button"; float.id = "musicFloatingBtn"; float.className = "music-float-btn";
-    float.setAttribute("aria-label", "Putar musik");
-    float.setAttribute("aria-pressed", "false");
-    float.title = "Putar musik";
-    float.innerHTML = '<i class="fas fa-music music-float-icon" aria-hidden="true"></i>';
-    document.body.appendChild(float);
-
-    // Three quick taps on the floating button toggle the debug HUD.
-    var taps = 0, tapTimer = null;
-    float.addEventListener("click", function () {
-      if (++taps === 1) tapTimer = setTimeout(function () { taps = 0; }, 600);
-      if (taps >= 3) {
-        taps = 0;
-        clearTimeout(tapTimer);
-        if (window.DebugHud) { window.DebugHud.setEnabled(!window.DebugHud.isEnabled()); refreshDebugLoop(); }
-        return;
-      }
-      if (suppressCount > 0) return;
-      if (off) wakeUp(false);
-      else togglePlay(true);
-    });
-
-    document.getElementById("musicIslandBtn").addEventListener("click", toggleExpanded);
-    document.getElementById("musicToggle").addEventListener("click", function () { togglePlay(true); });
-    document.getElementById("musicNext").addEventListener("click", nextTrack);
-    document.getElementById("musicPrev").addEventListener("click", function () { gotoIndex(index - 1); });
-    document.getElementById("musicOff").addEventListener("click", musicOff);
-  }
-
-  /* ---------------- debug HUD ---------------- */
-
-  function debugLine() {
-    var island = document.getElementById("musicIsland"), float = document.getElementById("musicFloatingBtn");
-    var l = "";
-    l += "suppressCount : " + suppressCount + "\n";
-    l += "playing       : " + playing + "\n";
-    l += "started       : " + started + "\n";
-    l += "off           : " + off + "\n";
-    l += "audio         : " + (audio ? (audio.paused ? "paused" : "PLAYING") : "null") + "\n";
-    l += "  time        : " + (audio ? Math.floor(audio.currentTime) + "s" : "-") + (audio && !isNaN(audio.duration) ? "/" + Math.floor(audio.duration) + "s" : "") + "\n";
-    l += "track         : " + (playlist[index] ? playlist[index].title : "-") + "\n";
-    l += "island        : " + (island && island.classList.contains("music-island-suppressed") ? "HIDDEN" : "visible") + "\n";
-    l += "float         : " + (float && float.classList.contains("music-float-suppressed") ? "HIDDEN" : "visible");
-    return l;
-  }
-
-  function updateDebug() {
-    if (window.DebugHud) window.DebugHud.update("musicDebugHud", debugLine());
-  }
-
-  function refreshDebugLoop() {
-    if (window.DebugHud && window.DebugHud.isEnabled()) {
-      if (!debugTimer) { debugTimer = setInterval(updateDebug, 300); updateDebug(); }
-    } else if (debugTimer) {
-      clearInterval(debugTimer);
-      debugTimer = null;
-    }
-  }
-
-  /* ---------------- first interaction + boot ---------------- */
-
-  function handleInteraction(ev) {
-    if (document.body && document.body.classList.contains("page-leaving")) return;
-    if (!autoStart || suppressCount > 0) return;
-    var target = ev.target;
-    if (target && target.closest && target.closest("#musicFloatingBtn, #musicExpanded")) return;
-    autoStart = false;
-    unlockAudio();
-    document.removeEventListener("click", handleInteraction);
-    document.removeEventListener("keydown", handleInteraction);
-    document.removeEventListener("touchstart", handleInteraction);
-    started = true;
-    if (off) return;
-    if (forcePlayMode) {
-      if (audio && audio.paused) { playing = true; setToggleIcon(true); syncFloatButton(); }
-    } else if (!playing || (audio && audio.paused)) {
-      togglePlay(true);
-    }
-  }
-
-  function boot() {
-    buildDom();
-
-    var resumeAfterAdmin = false;
-    try {
-      resumeAfterAdmin = sessionStorage.getItem("mqResumeMusicAfterAdmin") === "1";
-      if (resumeAfterAdmin) sessionStorage.removeItem("mqResumeMusicAfterAdmin");
-    } catch (err) {}
-
-    try {
-      var raw = sessionStorage.getItem(STATE_KEY);
-      var saved = raw ? JSON.parse(raw) : null;
-      if (saved) {
-        if (typeof saved.trackIndex === "number" && playlist.length) {
-          index = Math.min(Math.max(0, saved.trackIndex), playlist.length - 1);
+      (l || 0 !== n) && f();
+      /* Autoplay saat load; jika browser blokir, klik pertama (T) memulai musik */
+      E();
+      if (t) {
+        var ap = t.play();
+        if (ap && ap.then) {
+          ap.then(function () {
+            i = true; a = true;
+            var b = document.getElementById("musicToggle");
+            b && (b.innerHTML = '<i class="fas fa-pause" aria-hidden="true"></i>');
+            h();
+          }).catch(function () {});
         }
-        started = !!saved.started;
-        off = !!saved.isOff;
-        savedTime = typeof saved.currentTime === "number" && saved.currentTime > 0 ? saved.currentTime : 0;
-        if (saved.playing) playing = true;
       }
-    } catch (err) {}
-
-    // Back from the admin panel: continue the music automatically.
-    if (resumeAfterAdmin && !off) { playing = true; started = true; }
-
-    if (off) {
-      musicOff();
-    } else if (playing) {
-      applyTrack();
-      setToggleIcon(true);
-      startPlayback(pauseAfterFail);
-      syncFloatButton();
-    } else if (savedTime || index !== 0) {
-      applyTrack();
     }
-    if (window.DebugHud) window.DebugHud.register("musicDebugHud", "music");
-    refreshDebugLoop();
+    window.DebugHud && window.DebugHud.register("musicDebugHud", "music");
+    p();
   }
-
-  window.MusicPlayer = {
-    pauseForTransition: function () {
-      // Save state with playing still true, then pause audio during the fade
-      // so old and new pages never overlap sound.
-      try { saveState(); if (audio) audio.pause(); } catch (e) {}
-    },
-    pauseForVideo: function () {
-      if (++suppressCount !== 1) return;
-      wasPlayingBeforeVideo = playing;
-      if (audio) audio.pause();
-      playing = false;
-      document.getElementById("musicIsland").classList.add("music-island-suppressed");
-      document.getElementById("musicFloatingBtn").classList.add("music-float-suppressed");
-      document.getElementById("musicExpanded").hidden = true;
-      document.getElementById("musicIslandBtn").setAttribute("aria-expanded", "false");
-      setToggleIcon(false);
-    },
-    resumeFromVideo: function () {
-      if (suppressCount === 0 || --suppressCount !== 0) return;
-      document.getElementById("musicIsland").classList.remove("music-island-suppressed");
-      document.getElementById("musicFloatingBtn").classList.remove("music-float-suppressed");
-      syncFloatButton();
-      if (wasPlayingBeforeVideo) { started = true; togglePlay(true); }
-    },
-    isSuppressed: function () { return suppressCount > 0; },
-    getState: function () {
-      return {
-        suppressCount: suppressCount,
-        playing: playing, started: started, isOff: off,
-        hasAudio: !!audio,
-        audioPaused: audio ? audio.paused : null,
-        audioTime: audio ? audio.currentTime : null,
-        audioDuration: audio ? audio.duration : null,
-        trackTitle: playlist[index] ? playlist[index].title : null
-      };
-    },
-    /* Test helper: force the playing state in headless E2E where autoplay is blocked. */
-    _forcePlayForTest: function () {
-      if (suppressCount > 0 || off) return false;
-      ensureAudio();
-      audio.muted = false;
-      audio.play().catch(function () {});
-      forcePlayMode = true;
-      playing = true; started = true;
-      setToggleIcon(true);
-      syncFloatButton();
-      return true;
-    }
-  };
-
-  document.addEventListener("click", handleInteraction);
-  document.addEventListener("keydown", handleInteraction);
-  document.addEventListener("touchstart", handleInteraction);
-  window.addEventListener("pagehide", function () {
-    saveState();
-    if (audio) { try { audio.pause(); } catch (e) {} }
-  });
-  window.addEventListener("pageshow", function (ev) {
-    if (ev.persisted && playing && !off && audio && audio.paused && !forcePlayMode) {
-      var p = audio.play();
-      if (p && p.then) p.then(function () { fadeIn(audio); }).catch(function () {});
-    }
-  });
-  document.addEventListener("visibilitychange", function () {
-    if (document.visibilityState === "hidden") saveState();
-  });
-
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
-  else boot();
 }();
