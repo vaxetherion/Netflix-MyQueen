@@ -29,7 +29,7 @@ Fitur:
 <!--! Animasi hover foto Series (desktop): saat cursor berada di atas foto,
 kartu terangkat + bayangan merah + foto membesar dengan halus. Hover
 tidak aktif di layar sentuh (mobile) sehingga tampilan HP tidak berubah. -->
-<style>#seriesRatioContainer .series-item{background:transparent;border:0;border-radius:6px;cursor:default;display:block;overflow:hidden;padding:0;position:relative;transition:transform .35s cubic-bezier(.2,.7,.3,1),box-shadow .35s ease;width:100%}#seriesRatioContainer .series-item img{border-radius:6px;height:100%;left:0;object-fit:cover;position:absolute;top:0;transition:opacity .7s ease,transform .5s cubic-bezier(.2,.7,.3,1),filter .35s ease,box-shadow .35s ease;width:100%}#seriesRatioContainer .series-item img.active{opacity:1}#seriesRatioContainer .series-item img.inactive{opacity:0}#seriesRatioContainer .series-item:hover{box-shadow:0 14px 32px rgba(229,9,20,.28);transform:translateY(-6px);z-index:2}#seriesRatioContainer .series-item:hover img{filter:brightness(1.12) saturate(1.06);transform:scale(1.05)}#seriesRatioContainer [data-ratio="16:9"]{aspect-ratio:16/9}#seriesRatioContainer [data-ratio="4:3"]{aspect-ratio:4/3}#seriesRatioContainer [data-ratio="1:1"]{aspect-ratio:1/1}#seriesRatioContainer [data-ratio="3:4"]{aspect-ratio:3/4}#seriesRatioContainer [data-ratio="9:16"]{aspect-ratio:9/16}#seriesRatioContainer [data-ratio=lainnya]{aspect-ratio:3/4}</style>
+<style>#seriesRatioContainer .series-item{background:transparent;border:0;border-radius:6px;cursor:default;display:block;overflow:hidden;padding:0;position:relative;transition:transform .35s cubic-bezier(.2,.7,.3,1),box-shadow .35s ease;width:100%}#seriesRatioContainer .series-item img{border-radius:6px;display:block;height:100%;left:0;object-fit:cover;position:absolute;top:0;transition:transform .5s cubic-bezier(.2,.7,.3,1),filter .35s ease;width:100%}#seriesRatioContainer .series-item:hover{box-shadow:0 14px 32px rgba(229,9,20,.28);transform:translateY(-6px);z-index:2}#seriesRatioContainer .series-item:hover img{filter:brightness(1.12) saturate(1.06);transform:scale(1.05)}#seriesRatioContainer [data-ratio="16:9"]{aspect-ratio:16/9}#seriesRatioContainer [data-ratio="4:3"]{aspect-ratio:4/3}#seriesRatioContainer [data-ratio="1:1"]{aspect-ratio:1/1}#seriesRatioContainer [data-ratio="3:4"]{aspect-ratio:3/4}#seriesRatioContainer [data-ratio="9:16"]{aspect-ratio:9/16}#seriesRatioContainer [data-ratio=lainnya]{aspect-ratio:3/4}</style>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
@@ -125,31 +125,16 @@ function renderSeries(){
     html+='<div class="mb-8">';
     html+='<h3 class="text-sm md:text-base font-semibold text-gray-300 mb-3">'+bucketLabel(ratio)+'</h3>';
     html+='<div class="grid grid-cols-2 md:grid-cols-6 gap-2 md:gap-3">';
-    list.forEach(function(it,i){
+    list.forEach(function(it){
       var delay=Math.min(idx*40,600);
       html+='<div class="text-center"><div data-ratio="'+ratio+'" class="series-item block w-full p-0 border-0 bg-transparent fade-in-up" style="animation-delay:'+delay+'ms">';
-      html+='<img alt="Image '+(it.label||"")+'" class="active" loading="lazy" decoding="async" width="'+(it.width||540)+'" height="'+(it.height||960)+'" src="'+it.src+'"/>';
-      html+='<img alt="Image '+(it.label||"")+'" class="inactive" loading="lazy" decoding="async" width="'+(it.width||540)+'" height="'+(it.height||960)+'" src="" aria-hidden="true"/>';
+      html+='<img alt="Image '+(it.label||"")+'" loading="lazy" decoding="async" width="'+(it.width||540)+'" height="'+(it.height||960)+'" src="'+it.src+'"/>';
       html+='</div></div>';
       idx++;
     });
     html+='</div></div>';
   });
   root.innerHTML=html;
-
-  // Auto crossfade per ratio group (same aspect ratio only)
-  if(window.PhotoXfade){
-    order.forEach(function(ratio){
-      var list=groups[ratio];
-      if(!list||!list.length) return;
-      var pool=list.map(function(it){return it.src;});
-      var containers=root.querySelectorAll('.series-item[data-ratio="'+ratio+'"]');
-      for(var i=0;i<containers.length;i++){
-        window.PhotoXfade.add(containers[i], pool, i, 'series-'+ratio);
-      }
-    });
-    window.PhotoXfade.start();
-  }
 }
 document.addEventListener("DOMContentLoaded",function(){renderSeries()});
 </script>

@@ -31,7 +31,7 @@ async function dismissConsent(page) {
 }
 
 const PAGES = [
-  { path: '/index.html', title: 'Netflix', sectionId: null },
+  { path: '/index.html', title: 'Netflix - MyQueen', sectionId: null },
   { path: '/movies.html', title: 'Netflix - Movies', sectionId: 'moviesSection' },
   { path: '/series.html', title: 'Netflix - Series', sectionId: 'seriesSection' },
   { path: '/newsandpopular.html', title: 'Netflix - News & Popular', sectionId: 'newsSection' },
@@ -110,9 +110,8 @@ test.describe('Series', () => {
     const st = await page.evaluate(() => {
       const section = document.getElementById('seriesSection');
       const container = document.getElementById('seriesRatioContainer');
-      // Setiap kartu punya 2 lapis crossfade; yang dihitung adalah lapis depan
-      // (img.active) — 105 kartu unik, tanpa duplikat foto di lapis aktif.
-      const visibleImgs = [...section.querySelectorAll('.series-item img.active')].filter(
+      // Galeri statis (tanpa crossfade): 1 gambar per kartu.
+      const visibleImgs = [...section.querySelectorAll('.series-item img')].filter(
         (i) => i.offsetParent !== null,
       );
       const seen = {};
